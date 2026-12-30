@@ -1830,6 +1830,8 @@
         "mixed_refresh": "As telas usam taxas (Hz) diferentes. Use a mesma em todas, nos ajustes do sistema.",
         "turn_on": "Ligar projetores",
         "turn_off": "Desligar projetores",
+        "unapplied": "Estas mudanças ainda não estão nos projetores.",
+        "apply": "Aplicar",
         "show_seam": "Mostrar emenda",
         "confirm_title": "A imagem apareceu?",
         "confirm_info": "Os projetores devem mostrar a imagem agora. Sem resposta, o FreeShow volta para a configuração anterior.",

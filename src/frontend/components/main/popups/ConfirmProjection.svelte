@@ -5,7 +5,7 @@
     import { activePopup, outputState, popupData } from "../../../stores"
     import { translateText } from "../../../utils/language"
     import { send } from "../../../utils/request"
-    import { isProjectionOn } from "../../helpers/projection"
+    import { projectionInUse } from "../../helpers/projection"
     import T from "../../helpers/T.svelte"
     import MaterialButton from "../../inputs/MaterialButton.svelte"
 
@@ -27,7 +27,7 @@
 
     // turned off some other way: nothing left to confirm
     let wasOn = false
-    $: isOn = isProjectionOn(outputId, $outputState)
+    $: isOn = !!projectionInUse(outputId, $outputState)
     $: if (isOn) wasOn = true
     $: if (wasOn && !isOn) answer(null)
 

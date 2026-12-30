@@ -1,7 +1,7 @@
 import { BrowserWindow, screen, type BrowserWindowConstructorOptions, type WebContents } from "electron"
 import { getMainWindow, loadWindowContent, toApp } from "../.."
 import { OUTPUT } from "../../../types/Channels"
-import { PROJECTION_CONFIRM_MS, blockingIssues, canChangeWhileOn, projectionIssues, projectorTargetId, type DisplaysInUse, type ProjectionConfig, type ProjectionEnvironment, type ProjectorConfig, type Rect } from "../../../types/Projection"
+import { PROJECTION_CONFIRM_MS, blockingIssues, canChangeWhileOn, changesDisplay, projectionIssues, projectorTargetId, type DisplaysInUse, type ProjectionConfig, type ProjectionEnvironment, type ProjectorConfig, type Rect } from "../../../types/Projection"
 import { CaptureHelper } from "../../capture/CaptureHelper"
 import { outputOptions } from "../../utils/windowOptions"
 import { OutputHelper } from "../OutputHelper"
@@ -60,7 +60,7 @@ export class ProjectionWindows {
 
     /** false: no projector window exists, because something keeps them from turning on */
     static show(outputId: string, config: ProjectionConfig): boolean {
-        if (this.isActive(outputId)) this.update(outputId, config)
+        if (this.hasWindows(outputId)) this.update(outputId, config)
         // checked here because the displays may have changed since the projection was set up
         else if (blockingIssues(projectionIssues(config, this.environment())).length) return false
         else this.apply(outputId, config)
@@ -68,21 +68,17 @@ export class ProjectionWindows {
         return this.hasWindows(outputId)
     }
 
-    /** false: ignored, because of a problem in the new settings; the projectors keep the last valid ones */
-    static update(outputId: string, config: ProjectionConfig): boolean {
-        if (!this.isActive(outputId)) return false
-        if (!canChangeWhileOn(config, projectionIssues(config, this.environment()), this.displaysInUse(outputId))) return false
-
-        this.apply(outputId, config)
-        return true
+    /** ignored when it has a problem, or takes a projector to another display, which only `tryOut` does */
+    static update(outputId: string, config: ProjectionConfig) {
+        if (!changesDisplay(config, this.displaysInUse(outputId))) this.change(outputId, config)
     }
 
     /** turns on or changes the projectors until `confirm`; `onTimeout` should call `revert`. false: refused, nothing changed */
     static tryOut(outputId: string, config: ProjectionConfig, onTimeout: () => void): boolean {
         const waiting = this.unconfirmed.get(outputId)
-        const before = waiting ? waiting.before : this.configs.get(outputId) || null
+        const before = waiting ? waiting.before : this.configInUse(outputId)
 
-        const accepted = this.isActive(outputId) ? this.update(outputId, config) : this.show(outputId, config)
+        const accepted = this.hasWindows(outputId) ? this.change(outputId, config) : this.show(outputId, config)
         if (!accepted) return false
 
         const timer = waiting?.timer || new RevertTimer(PROJECTION_CONFIRM_MS, onTimeout)
@@ -103,7 +99,7 @@ export class ProjectionWindows {
     /** back to the last confirmed settings, which it returns; null: the projectors were off */
     static revert(outputId: string): ProjectionConfig | null {
         const waiting = this.unconfirmed.get(outputId)
-        const before = waiting ? waiting.before : this.configs.get(outputId) || null
+        const before = waiting ? waiting.before : this.configInUse(outputId)
         this.confirm(outputId)
 
         if (before) this.apply(outputId, before)
@@ -116,6 +112,7 @@ export class ProjectionWindows {
         for (const outputId of this.configs.keys()) {
             this.windowsOf(outputId).forEach((a) => this.keepInPlace(a))
             this.updateRenderRate(outputId)
+            OutputVisibility.sendProjectionState(outputId)
         }
     }
 
@@ -133,8 +130,13 @@ export class ProjectionWindows {
         return this.configs.has(outputId)
     }
 
+    /** false also after losing every display: turning on starts again from there */
     static hasWindows(outputId: string): boolean {
         return this.windowsOf(outputId).length > 0
+    }
+
+    static configInUse(outputId: string): ProjectionConfig | null {
+        return (this.hasWindows(outputId) && this.configs.get(outputId)) || null
     }
 
     static displaysInUse(outputId: string): DisplaysInUse {
@@ -184,6 +186,14 @@ export class ProjectionWindows {
     }
 
     /// WINDOWS ///
+
+    // false: ignored, because of a problem in the new settings; the projectors keep the last valid ones
+    private static change(outputId: string, config: ProjectionConfig): boolean {
+        if (!canChangeWhileOn(config, projectionIssues(config, this.environment()), this.displaysInUse(outputId))) return false
+
+        this.apply(outputId, config)
+        return true
+    }
 
     // opens, closes or moves only the windows whose display changed; the others just get the new settings
     private static apply(outputId: string, config: ProjectionConfig) {

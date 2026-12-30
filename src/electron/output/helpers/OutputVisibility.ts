@@ -118,12 +118,13 @@ export class OutputVisibility {
         this.sendProjectionState(id)
     }
 
-    private static sendProjectionState(id: string) {
+    static sendProjectionState(id: string) {
         toApp(OUTPUT, { channel: "OUTPUT_STATE", data: [this.stateOf(id, ProjectionWindows.hasWindows(id))] })
     }
 
     private static stateOf(id: string, active: OutputState["active"]): OutputState {
-        return ProjectionWindows.isActive(id) ? { id, active, displays: ProjectionWindows.displaysInUse(id) } : { id, active }
+        const config = ProjectionWindows.configInUse(id)
+        return config ? { id, active, displays: ProjectionWindows.displaysInUse(id), config } : { id, active }
     }
 
     static resolveOutputBounds(output: Partial<Output> & { bounds: Rectangle; boundsLocked?: boolean; screen?: string | null }, autoPosition = false): Rectangle {

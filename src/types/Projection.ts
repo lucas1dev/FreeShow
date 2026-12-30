@@ -205,6 +205,11 @@ export function canChangeWhileOn(config: ProjectionConfig, issues: ProjectionIss
     })
 }
 
+/** whether a projector would go to a display it is not using now, which the operator has to confirm */
+export function changesDisplay(config: ProjectionConfig, inUse: DisplaysInUse): boolean {
+    return config.projectors.some(({ id, screen }) => (screen?.id ?? null) !== (inUse[id] ?? null))
+}
+
 /** whether every projector is where the automatic layout puts it */
 export function isAutoLayout(config: ProjectionConfig): boolean {
     const { start, size } = axis(config)

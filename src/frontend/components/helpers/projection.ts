@@ -3,7 +3,8 @@
 import { uid } from "uid"
 import { get } from "svelte/store"
 import { OUTPUT } from "../../../types/Channels"
-import { canChangeWhileOn, createProjection, fontSizeRatioFor, physicalOverlap, projectionIssues, type DisplayInfo, type ProjectionConfig, type ProjectionIssue, type Seam, type Size } from "../../../types/Projection"
+import type { OutputState } from "../../../types/Output"
+import { canChangeWhileOn, changesDisplay, createProjection, fontSizeRatioFor, physicalOverlap, projectionIssues, type DisplayInfo, type ProjectionConfig, type ProjectionIssue, type Seam, type Size } from "../../../types/Projection"
 import { activePopup, outputs, outputState, popupData, projectionDisplays, styles } from "../../stores"
 import { translateText } from "../../utils/language"
 import { send } from "../../utils/request"
@@ -39,24 +40,38 @@ function createPanoramicStyle(styleId: string, canvas: Size): string {
     return id
 }
 
-export function isProjectionOn(outputId: string, states = get(outputState)): boolean {
-    return !!get(outputs)[outputId]?.enabled && states.find((a) => a.id === outputId)?.active === true
+/** what the projectors use; null when they are off */
+export function projectionInUse(outputId: string, states = get(outputState)): OutputState | null {
+    const state = states.find((a) => a.id === outputId)
+    return get(outputs)[outputId]?.enabled && state?.active === true ? state : null
 }
 
-/** saves the settings and applies them; `confirm`: projectors that are on ask if the picture appeared, and go back without an answer */
-export function saveProjection(outputId: string, config: ProjectionConfig, { confirm = false } = {}) {
-    const output = get(outputs)[outputId]
-    if (!output?.projection) return
+/** whether projectors that are on use something else than the saved settings */
+export function hasUnappliedChanges(saved: ProjectionConfig, inUse: OutputState | null | undefined): boolean {
+    if (!inUse?.config) return false
+    return JSON.stringify(inUse.config) !== JSON.stringify(saved) || changesDisplay(saved, inUse.displays || {})
+}
 
-    const followsCanvas = projectorsAccept(outputId, config)
-    const sameCanvas = !followsCanvas || (output.bounds.width === config.canvas.width && output.bounds.height === config.canvas.height)
-    if (sameCanvas && JSON.stringify(output.projection) === JSON.stringify(config)) return
+export function saveProjection(outputId: string, config: ProjectionConfig) {
+    const saved = get(outputs)[outputId]?.projection
+    if (!saved || JSON.stringify(saved) === JSON.stringify(config)) return
 
-    storeProjection(outputId, config, followsCanvas)
+    storeProjection(outputId, config)
+    applyProjection(outputId)
+}
 
-    if (!output.enabled) return
-    if (confirm && followsCanvas && isProjectionOn(outputId)) startProjection(outputId, config)
-    else send(OUTPUT, ["SET_VALUE"], { id: outputId, key: "projection", value: config })
+/** gives the saved settings to projectors that are on; if one goes to another display, asks if the picture appeared */
+export function applyProjection(outputId: string) {
+    const { enabled, projection } = get(outputs)[outputId]
+    if (!enabled || !projection) return
+
+    const inUse = projectionInUse(outputId)
+    if (inUse && projectorsAccept(projection, inUse)) {
+        // the answer of the main process corrects it; until then the page would say that this is not applied
+        outputState.update((a) => a.map((state) => (state === inUse ? { ...state, config: projection } : state)))
+        if (changesDisplay(projection, inUse.displays || {})) return startProjection(outputId, projection)
+    }
+    send(OUTPUT, ["SET_VALUE"], { id: outputId, key: "projection", value: projection })
 }
 
 /** turns the projectors on, or changes their displays, and asks if the picture appeared. The main process counts the time */
@@ -69,32 +84,46 @@ export function startProjection(outputId: string, config: ProjectionConfig) {
 /** nobody confirmed the picture; config: the settings from before, or null when the projectors were off */
 export function projectionReverted({ id, config }: { id: string; config: ProjectionConfig | null }) {
     if (get(activePopup) === "confirm_projection" && get(popupData).outputId === id) activePopup.set(null)
-    if (config && get(outputs)[id]?.projection) storeProjection(id, config, true)
+    if (config && get(outputs)[id]?.projection) storeProjection(id, config)
 }
 
-// the size of the picture stays with the settings the projectors are using
-function projectorsAccept(outputId: string, config: ProjectionConfig): boolean {
+function projectorsAccept(config: ProjectionConfig, inUse: OutputState): boolean {
     const environment = get(projectionDisplays)
-    if (!environment || !isProjectionOn(outputId)) return true
-
-    const inUse = get(outputState).find((a) => a.id === outputId)?.displays || {}
-    return canChangeWhileOn(config, projectionIssues(config, environment), inUse)
+    return !environment || canChangeWhileOn(config, projectionIssues(config, environment), inUse.displays || {})
 }
 
-function storeProjection(outputId: string, config: ProjectionConfig, followsCanvas: boolean) {
-    const previous = get(outputs)[outputId].bounds
-    const bounds = boundsOf(config.canvas)
-    const resized = followsCanvas && (previous.width !== bounds.width || previous.height !== bounds.height)
-
+function storeProjection(outputId: string, config: ProjectionConfig) {
     outputs.update((a) => {
         a[outputId].projection = config
-        if (resized) a[outputId].bounds = bounds
         return a
     })
-    if (!resized) return
+}
 
-    updateFontSizeRatio(get(outputs)[outputId].style || "", previous, bounds)
-    if (get(outputs)[outputId].enabled) send(OUTPUT, ["UPDATE_BOUNDS"], { id: outputId, bounds })
+/// SIZE ///
+
+/**
+ * From now on, every panoramic output has the size of its canvas: the one the projectors use while they are on,
+ * and the saved one otherwise. Once, in the main window: whatever changes an output or its state goes through these stores.
+ */
+export function keepCanvasSize() {
+    outputs.subscribe(fitToCanvas)
+    outputState.subscribe(fitToCanvas)
+}
+
+function fitToCanvas() {
+    Object.entries(get(outputs)).forEach(([id, { enabled, projection, bounds: previous, style }]) => {
+        if (!projection?.enabled) return
+
+        const bounds = boundsOf((projectionInUse(id)?.config || projection).canvas)
+        if (previous.width === bounds.width && previous.height === bounds.height) return
+
+        outputs.update((a) => {
+            a[id].bounds = bounds
+            return a
+        })
+        updateFontSizeRatio(style || "", previous, bounds)
+        if (enabled) send(OUTPUT, ["UPDATE_BOUNDS"], { id, bounds })
+    })
 }
 
 // a value changed by hand stays

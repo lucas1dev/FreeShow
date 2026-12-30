@@ -2,8 +2,7 @@
     import { onMount } from "svelte"
     import { Main } from "../../../../types/IPC/Main"
     import { requestMain } from "../../../IPC/main"
-    import { outputs, outputState, projectionDisplays } from "../../../stores"
-    import { isProjectionOn, saveProjection } from "../../helpers/projection"
+    import { outputs, projectionDisplays } from "../../../stores"
     import T from "../../helpers/T.svelte"
     import MaterialButton from "../../inputs/MaterialButton.svelte"
     import ProjectionScreens from "./ProjectionScreens.svelte"
@@ -14,8 +13,6 @@
     const steps = ["screens", "geometry", "blending", "verification"]
 
     $: projection = $outputs[outputId]?.projection
-    // projectors that are on keep the size of the last valid settings; once off, the output takes the chosen one
-    $: if (projection && !isProjectionOn(outputId, $outputState)) saveProjection(outputId, projection)
 
     onMount(async () => {
         if ($projectionDisplays) return

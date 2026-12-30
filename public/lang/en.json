@@ -1897,6 +1897,8 @@
         "mixed_refresh": "The screens use different rates (Hz). Set the same one for all in the system settings.",
         "turn_on": "Turn on projectors",
         "turn_off": "Turn off projectors",
+        "unapplied": "These changes are not on the projectors yet.",
+        "apply": "Apply",
         "show_seam": "Show seam",
         "confirm_title": "Did the image appear?",
         "confirm_info": "The projectors should show the image now. Without an answer, FreeShow goes back to the previous settings.",

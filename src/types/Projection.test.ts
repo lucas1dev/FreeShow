@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { applyLayout, blockingIssues, canChangeWhileOn, createProjection, fontSizeRatioFor, isAutoLayout, physicalOverlap, projectionIssues, projectorTargetId, seamCuts, setRegion, setScreen, setSeam, validateProjection, type DisplayInfo } from "./Projection"
+import { applyLayout, blockingIssues, canChangeWhileOn, changesDisplay, createProjection, fontSizeRatioFor, isAutoLayout, physicalOverlap, projectionIssues, projectorTargetId, seamCuts, setRegion, setScreen, setSeam, validateProjection, type DisplayInfo } from "./Projection"
 
 function display(id: string, width = 1920, height = 1080, scaleFactor = 1, frequency = 60): DisplayInfo {
     return { id, label: `Display ${id}`, bounds: { x: 0, y: 0, width, height }, scaleFactor, frequency }
@@ -331,6 +331,25 @@ describe("canChangeWhileOn", () => {
         // chosen, but ignored: P2 is still somewhere else
         expect(canChange(p, "3", displays, { p1: "2", p2: "1" })).toBe(false)
         expect(canChange(p, "3", displays, {})).toBe(false)
+    })
+})
+
+describe("changesDisplay", () => {
+    const p = withScreens(["2", "3"], [display("2"), display("3")])
+
+    it("compara cada projetor com a tela em uso", () => {
+        expect(changesDisplay(p, { p1: "2", p2: "3" })).toBe(false)
+        expect(changesDisplay(applyLayout(p, { overlap: 200 }), { p1: "2", p2: "3" })).toBe(false)
+        expect(changesDisplay(setScreen(p, "p2", display("4")), { p1: "2", p2: "3" })).toBe(true)
+    })
+
+    it("conta o projetor que perdeu a janela, porque ligar de novo também precisa de resposta", () => {
+        expect(changesDisplay(p, { p1: "2" })).toBe(true)
+    })
+
+    it("não conta um projetor ainda sem tela, nem um simulado", () => {
+        expect(changesDisplay(applyLayout(p, { count: 3 }), { p1: "2", p2: "3" })).toBe(false)
+        expect(changesDisplay(createProjection(), { p1: null, p2: null })).toBe(false)
     })
 })
 

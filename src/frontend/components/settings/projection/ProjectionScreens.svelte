@@ -4,7 +4,7 @@
     import { translateText } from "../../../utils/language"
     import { confirmCustom } from "../../../utils/popup"
     import { toggleOutputs } from "../../helpers/output"
-    import { displayDetails, identifyDisplays, isProjectionOn, issueText, projectorLabel, saveProjection, sizeLabel, startProjection } from "../../helpers/projection"
+    import { applyProjection, displayDetails, hasUnappliedChanges, identifyDisplays, issueText, projectionInUse, projectorLabel, saveProjection, sizeLabel, startProjection } from "../../helpers/projection"
     import T from "../../helpers/T.svelte"
     import InputRow from "../../input/InputRow.svelte"
     import Title from "../../input/Title.svelte"
@@ -19,11 +19,11 @@
     export let projection: ProjectionConfig
 
     $: enabled = !!$outputs[outputId]?.enabled
-    $: isOn = enabled && isProjectionOn(outputId, $outputState)
+    $: inUse = enabled ? projectionInUse(outputId, $outputState) : null
 
     $: displays = $projectionDisplays?.displays || []
     $: issues = $projectionDisplays ? projectionIssues(projection, $projectionDisplays) : []
-    $: canTurnOn = enabled && !!$projectionDisplays && !blockingIssues(issues).length
+    $: isReady = !!$projectionDisplays && !blockingIssues(issues).length
 
     $: ({ start, size, cross, crossSize } = axis(projection))
     $: isManual = projection.layout === "manual"
@@ -79,7 +79,7 @@
 
     function changeDisplay({ id, screen }: ProjectorConfig, displayId: string) {
         const display = displays.find((a) => a.id === displayId)
-        if (display && display.id !== screen?.id) saveProjection(outputId, setScreen(projection, id, display), { confirm: true })
+        if (display && display.id !== screen?.id) saveProjection(outputId, setScreen(projection, id, display))
     }
 </script>
 
@@ -128,17 +128,26 @@
     {/each}
 </div>
 
+{#if hasUnappliedChanges(projection, inUse)}
+    <div class="unapplied">
+        <p>{translateText("projection.unapplied")}</p>
+        <MaterialButton variant="outlined" icon="check" disabled={!isReady} on:click={() => applyProjection(outputId)}>
+            <T id="projection.apply" />
+        </MaterialButton>
+    </div>
+{/if}
+
 <div class="buttons">
     <MaterialButton variant="outlined" icon="screen" on:click={identifyDisplays}>
         <T id="settings.identify_screens" />
     </MaterialButton>
 
-    {#if isOn}
+    {#if inUse}
         <MaterialButton variant="contained" icon="stop" on:click={() => toggleOutputs([outputId], { state: false })}>
             <T id="projection.turn_off" />
         </MaterialButton>
     {:else}
-        <MaterialButton variant="contained" icon="play" disabled={!canTurnOn} on:click={() => startProjection(outputId, projection)}>
+        <MaterialButton variant="contained" icon="play" disabled={!enabled || !isReady} on:click={() => startProjection(outputId, projection)}>
             <T id="projection.turn_on" />
         </MaterialButton>
     {/if}
@@ -195,6 +204,22 @@
     }
     .issue.warning {
         color: #e0bc50;
+    }
+
+    .unapplied {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 20px;
+
+        margin-top: 15px;
+        padding: 8px 8px 8px 0.75rem;
+        background-color: var(--primary-darkest);
+        border-inline-start: 3px solid #e0bc50;
+    }
+    .unapplied p {
+        font-size: 0.9em;
+        white-space: normal;
     }
 
     .buttons {
