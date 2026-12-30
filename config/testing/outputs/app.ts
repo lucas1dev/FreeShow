@@ -1,6 +1,6 @@
 // Starts the built app with its own temporary data, for the output tests
 
-import { spawn } from "child_process"
+import { execFileSync, spawn } from "child_process"
 import fs from "fs"
 import net from "net"
 import path from "path"
@@ -69,6 +69,7 @@ export class App {
     // exits without the quit flow, which can wait on prompts
     async close() {
         const child = this.app.process()
+        const helpers = childrenOf(child.pid)
         const exited = new Promise((r) => (child.exitCode === null ? child.once("exit", r) : r(null)))
         this.app.evaluate(({ app }) => app.exit(0)).catch(() => {})
         await Promise.race([exited, new Promise((r) => setTimeout(r, 5000))])
@@ -76,8 +77,25 @@ export class App {
             if (process.platform === "win32") spawn("taskkill", ["/pid", String(child.pid), "/T", "/F"])
             else child.kill("SIGKILL")
         }
+        // the quit flow also stops these: on macOS, the ones that announce FreeShow on the network
+        for (const pid of helpers) stop(pid)
         // Chromium can hold its cache files for a moment after exit
         for (const dir of this.dirs) fs.rmSync(dir.name, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })
+    }
+}
+
+/** the processes that process `pid` started and are still running */
+function childrenOf(pid: number | undefined): number[] {
+    if (!pid || process.platform === "win32") return []
+    const rows = execFileSync("ps", ["-axo", "pid=,ppid="], { encoding: "utf8" }).trim().split("\n")
+    return rows.map((row) => row.trim().split(/\s+/).map(Number)).flatMap(([child, parent]) => (parent === pid ? [child] : []))
+}
+
+function stop(pid: number) {
+    try {
+        process.kill(pid)
+    } catch {
+        // it ended with the app
     }
 }
 

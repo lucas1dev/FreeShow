@@ -21,8 +21,12 @@
         requestAnimationFrame(present)
 
         const next = queue.next()
-        renderer?.refresh(next?.frame || null, now)
-        next?.release?.()
+        try {
+            renderer?.refresh(next?.frame || null, now)
+        } finally {
+            // the sender has only a few buffers, and stops when none comes back
+            next?.release?.()
+        }
     }
 
     // the window is destroyed when its projector turns off, so nothing here needs to be undone

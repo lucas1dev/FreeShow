@@ -19,13 +19,7 @@ function createQueue() {
 
 describe("SettingsQueue", () => {
     it("sem nada recebido, devolve null", () => {
-        expect(new SettingsQueue().pick(null, 0)).toBeNull()
-    })
-
-    it("sem quadro na tela, vale a mais nova", () => {
-        const queue = createQueue()
-        queue.add(wider, 10_000)
-        expect(queue.pick(null, 10_000)).toBe(wider)
+        expect(new SettingsQueue().pick(sizeOf(first), 0)).toBeNull()
     })
 
     it("o que não muda a tela virtual vale na hora", () => {
@@ -91,5 +85,39 @@ describe("SettingsQueue", () => {
         queue.add(wider, 10_000)
         expect(queue.pick(other, 10_100)).toBe(first)
         expect(queue.pick(other, 11_000)).toBe(wider)
+    })
+
+    it("ajustes seguidos na tela virtual nova não adiam o limite dela", () => {
+        const queue = createQueue()
+        queue.add(wider, 10_000)
+        let latest = wider
+        for (let now = 10_100; now < 11_000; now += 100) {
+            latest = withGamma(wider, now / 10_000)
+            queue.add(latest, now)
+            expect(queue.pick(sizeOf(first), now)).toBe(first)
+        }
+        expect(queue.pick(sizeOf(first), 11_000)).toBe(latest)
+    })
+
+    it("telas virtuais novas sem parar, sem nenhum quadro delas, esperam no máximo dois segundos", () => {
+        const queue = createQueue()
+        const sizes = [wider, widest]
+        for (let now = 10_000, i = 0; now < 12_000; now += 100, i++) {
+            queue.add(sizes[i % 2], now)
+            expect(queue.pick(sizeOf(first), now)).toBe(first)
+        }
+        expect(queue.pick(sizeOf(first), 12_000)).toBe(widest)
+    })
+
+    it("enquanto os quadros acompanham as mudanças, mesmo atrasados, o máximo não corta a espera", () => {
+        const queue = createQueue()
+        const sizes = [wider, widest]
+        queue.add(first, 10_000)
+        for (let now = 10_100, i = 0; now < 20_000; now += 100, i++) {
+            queue.add(sizes[i % 2], now)
+            // the frame of the change before this one
+            const late = i ? sizes[(i - 1) % 2] : first
+            expect(queue.pick(sizeOf(late), now)).toBe(late)
+        }
     })
 })

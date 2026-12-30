@@ -65,7 +65,9 @@ void main() {
     float position = dot(point, canvasAlong);
 
     // presented frames are always BGRA (senderWorker.ts)
-    vec3 signal = texture2D(frame, point).bgr * pow(projectorWeight(position), 1.0 / gamma) * gain;
+    // cos(0) can be a bit above 1, and a negative number has no power
+    float weight = clamp(projectorWeight(position), 0.0, 1.0);
+    vec3 signal = texture2D(frame, point).bgr * pow(weight, 1.0 / gamma) * gain;
     vec3 color = outputLevel(signal, projectorBlack(position));
 
     // no light past the edge of the canvas
@@ -73,16 +75,19 @@ void main() {
     gl_FragColor = vec4(color * inside.x * inside.y, 1.0);
 }`
 
-// between attempts to get WebGL, which the system can refuse for a while after the graphics card restarted
+// between attempts to get WebGL, which the system can refuse for a while after the graphics card restarted,
+// and between requests for a first frame
 const RETRY_MS = 1000
 
 export class ProjectionRenderer {
     private gl: WebGLRenderingContext | null = null
+    private program: WebGLProgram | null = null
     private nextAttempt = 0
+    private nextRequest = 0
     private reportedFailure = false
 
     private settings = new SettingsQueue()
-    private frame: Size | null = null // of the last frame, which stays in the texture
+    private frameSize: Size | null = null // of the last frame, which stays in the texture
     private drawn: ProjectorSettings | null = null // null: draw again, even without a new frame
 
     /** `page`: gets the canvas while there is something to draw with; `requestFrame`: a still picture sends no frame by itself */
@@ -105,16 +110,24 @@ export class ProjectionRenderer {
         const gl = this.gl || this.restart(now)
         if (!gl) return
         if (frame) this.upload(gl, frame)
+        if (!this.frameSize) return this.askForFrame(now)
 
-        const settings = this.frame && this.settings.pick(this.frame, now)
+        const settings = this.settings.pick(this.frameSize, now)
         if (settings && (frame || settings !== this.drawn)) this.draw(gl, settings)
+    }
+
+    // a request can get lost, as while the output is being made again
+    private askForFrame(now: number) {
+        if (now < this.nextRequest) return
+        this.nextRequest = now + RETRY_MS
+        this.requestFrame()
     }
 
     private upload(gl: WebGLRenderingContext, { xres, yres, data }: StreamFrame) {
         const pixels = data instanceof Uint8Array ? data : new Uint8Array(data)
-        if (this.frame?.width === xres && this.frame.height === yres) gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, xres, yres, gl.RGBA, gl.UNSIGNED_BYTE, pixels)
+        if (this.frameSize?.width === xres && this.frameSize.height === yres) gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, xres, yres, gl.RGBA, gl.UNSIGNED_BYTE, pixels)
         else gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, xres, yres, 0, gl.RGBA, gl.UNSIGNED_BYTE, pixels)
-        this.frame = { width: xres, height: yres }
+        this.frameSize = { width: xres, height: yres }
     }
 
     private draw(gl: WebGLRenderingContext, settings: ProjectorSettings) {
@@ -138,8 +151,8 @@ export class ProjectionRenderer {
         const { region, gain, brightness } = projectors[index]
         const { fadeIn, fadeOut, overlapBefore, overlapAfter } = projectorEdges(config, index)
 
-        const program = gl.getParameter(gl.CURRENT_PROGRAM)
-        const uniform = (name: string) => gl.getUniformLocation(program, name)
+        // null once the context is lost, which every call here ignores
+        const uniform = (name: string) => gl.getUniformLocation(this.program!, name)
 
         gl.uniform4f(uniform("region"), region.x / canvas.width, region.y / canvas.height, region.width / canvas.width, region.height / canvas.height)
         gl.uniform2f(uniform("canvasAlong"), arrangement === "row" ? canvas.width : 0, arrangement === "row" ? 0 : canvas.height)
@@ -174,13 +187,13 @@ export class ProjectionRenderer {
         canvas.addEventListener("webglcontextlost", () => {
             canvas.remove()
             this.gl = null
-            this.frame = null
+            this.frameSize = null
             this.drawn = null
         })
         this.page.append(canvas)
         this.gl = gl
         this.reportedFailure = false
-        this.requestFrame()
+        this.nextRequest = 0
         return gl
     }
 
@@ -201,6 +214,7 @@ export class ProjectionRenderer {
         gl.linkProgram(program)
         if (!gl.getProgramParameter(program, gl.LINK_STATUS)) return false
         gl.useProgram(program)
+        this.program = program
 
         gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer())
         gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW)
