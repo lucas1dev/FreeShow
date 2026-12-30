@@ -22,6 +22,8 @@ export class ProjectionWindows {
     private static windows = new Map<string, ProjectorWindow>()
     // a page that crashes again right after a reload waits this long for the next one
     private static readonly RELOAD_INTERVAL_MS = 5000
+    // a page that has not announced itself by then is reloaded once
+    private static readonly READY_LIMIT_MS = 10000
 
     static environment(): { displays: DisplayInfo[]; operatorDisplayId: string; windowed: boolean } {
         const displays = screen.getAllDisplays().map((a) => ({ id: a.id.toString(), label: a.label, bounds: a.bounds, scaleFactor: a.scaleFactor, frequency: a.displayFrequency }))
@@ -37,11 +39,11 @@ export class ProjectionWindows {
         return windowed ? issues.filter((a) => a.code !== "no_display") : issues
     }
 
-    /** false: something keeps the projectors from turning on, and nothing was opened */
+    /** false: no projector window exists, because something keeps them from turning on */
     static show(outputId: string, config: ProjectionConfig): boolean {
         if (this.isActive(outputId)) {
             this.update(outputId, config)
-            return true
+            return this.hasWindows(outputId)
         }
         // checked here because the displays may have changed since the projection was set up
         if (blockingIssues(this.issues(config)).length) return false
@@ -53,7 +55,7 @@ export class ProjectionWindows {
         })
         this.updateRenderRate(outputId)
 
-        return true
+        return this.hasWindows(outputId)
     }
 
     /** opens, closes or moves only the windows whose display changed; the others just get the new config */
@@ -64,12 +66,16 @@ export class ProjectionWindows {
         const issues = this.issues(config)
         config.projectors.forEach((projector, i) => {
             const current = this.windows.get(projectorTargetId(outputId, projector.id))
-            const place = this.placeOf(config, projector, i)
             const has = (code: ProjectionIssue["code"]) => issues.some((a) => a.code === code && a.projectorId === projector.id)
-            // the main window moving onto a projector in use is no reason to turn that projector off
-            const coversOperator = has("operator_display") && current?.place.displayId !== place?.displayId
 
-            if (!place || has("duplicate_display") || coversOperator) {
+            // never put a projector on the operator's display; one in use stays where it is, so a wrong choice does not turn it off
+            if (has("operator_display")) {
+                if (current) this.keepInPlace(current)
+                return
+            }
+
+            const place = this.placeOf(config, projector, i)
+            if (!place || has("duplicate_display")) {
                 if (current) this.close(current)
             } else if (current) this.move(current, place)
             else this.open(outputId, projector.id, place)
@@ -84,15 +90,8 @@ export class ProjectionWindows {
 
     /** a window without its display closes, before the system drops it over the operator's controls */
     static syncDisplays() {
-        for (const [outputId, config] of this.configs) {
-            config.projectors.forEach((projector, i) => {
-                const current = this.windows.get(projectorTargetId(outputId, projector.id))
-                if (!current) return
-
-                const place = this.placeOf(config, projector, i)
-                if (place) this.move(current, place)
-                else this.close(current)
-            })
+        for (const outputId of this.configs.keys()) {
+            this.windowsOf(outputId).forEach((a) => this.keepInPlace(a))
             this.updateRenderRate(outputId)
         }
     }
@@ -115,6 +114,10 @@ export class ProjectionWindows {
         return this.configs.has(outputId)
     }
 
+    static hasWindows(outputId: string): boolean {
+        return this.windowsOf(outputId).length > 0
+    }
+
     static getWindow(targetId: string): BrowserWindow | null {
         const window = this.windows.get(targetId)?.window
         return window && !window.isDestroyed() ? window : null
@@ -130,9 +133,15 @@ export class ProjectionWindows {
         )
     }
 
-    /** the rate of the slowest projector: more frames than that would only be dropped */
+    /** every window whose page is listening, of all outputs */
+    static allTargets(): string[] {
+        return [...this.windows.values()].filter((a) => a.ready).map((a) => a.targetId)
+    }
+
+    /** the rate of the slowest projector: more frames than that would only be dropped. 0 without windows */
     static refreshRate(outputId: string): number {
         const frequencies = this.windowsOf(outputId).map((a) => a.place.frequency)
+        if (!frequencies.length) return 0
         return lowestRefresh(frequencies, CaptureHelper.MAX_CONFIGURABLE_FPS)
     }
 
@@ -178,13 +187,26 @@ export class ProjectionWindows {
             this.updateRenderRate(outputIdOf(targetId))
         })
 
+        let readyTimer: NodeJS.Timeout | undefined
+        let retried = false
         window.webContents.on("did-start-navigation", (details) => {
-            if (details.isMainFrame && !details.isSameDocument) projector.ready = false
+            if (!details.isMainFrame || details.isSameDocument) return
+            projector.ready = false
+
+            clearTimeout(readyTimer)
+            readyTimer = setTimeout(() => {
+                if (projector.ready || !this.isOpen(projector)) return
+                console.error(`[Projection ${targetId}] Page did not start within ${this.READY_LIMIT_MS / 1000} s${retried ? "" : ", reloading..."}`)
+                if (retried) return
+                retried = true
+                window.webContents.reload()
+            }, this.READY_LIMIT_MS)
         })
 
         let nextReload = 0
         window.webContents.on("render-process-gone", (_e, details) => {
             projector.ready = false
+            clearTimeout(readyTimer)
             if (!this.isOpen(projector)) return
             console.error(`[Projection ${targetId}] Renderer gone (${details.reason}), reloading...`)
 
@@ -204,6 +226,14 @@ export class ProjectionWindows {
     private static forget(projector: ProjectorWindow) {
         this.windows.delete(projector.targetId)
         OutputPresenter.disconnect(projector.targetId)
+    }
+
+    // on the display it is using, which may not be the chosen one; closes when that display is gone
+    private static keepInPlace(projector: ProjectorWindow) {
+        const { displayId } = projector.place
+        const place = displayId === null ? projector.place : this.placeOnDisplay(displayId)
+        if (place) this.move(projector, place)
+        else this.close(projector)
     }
 
     private static move(projector: ProjectorWindow, place: Place) {
@@ -227,17 +257,16 @@ export class ProjectionWindows {
 
     // null: its display is not connected
     private static placeOf(config: ProjectionConfig, projector: ProjectorConfig, index: number): Place | null {
-        const { displays, windowed } = this.environment()
+        if (projector.screen) return this.placeOnDisplay(projector.screen.id)
+        if (!this.environment().windowed) return null
 
-        if (!projector.screen) {
-            if (!windowed) return null
-            const { workArea, scaleFactor, displayFrequency } = screen.getPrimaryDisplay()
-            return { displayId: null, bounds: windowedBounds(index, config.projectors.length, projector.output, workArea, scaleFactor), frequency: displayFrequency }
-        }
+        const { workArea, scaleFactor, displayFrequency } = screen.getPrimaryDisplay()
+        return { displayId: null, bounds: windowedBounds(index, config.projectors.length, projector.output, workArea, scaleFactor), frequency: displayFrequency }
+    }
 
-        const id = projector.screen.id
-        const display = displays.find((a) => a.id === id)
-        return display ? { displayId: id, bounds: display.bounds, frequency: display.frequency } : null
+    private static placeOnDisplay(displayId: string): Place | null {
+        const display = this.environment().displays.find((a) => a.id === displayId)
+        return display ? { displayId, bounds: display.bounds, frequency: display.frequency } : null
     }
 
     private static windowsOf(outputId: string): ProjectorWindow[] {

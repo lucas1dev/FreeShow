@@ -24,7 +24,8 @@ export class OutputPresenter {
         SenderCapture.presentMessageHandler = (msg) => {
             if (msg.type === "presentWs") {
                 this.wsInfo = { port: msg.port, token: msg.token }
-                for (const id of [...this.wanted]) this.wire(id)
+                // the address changes when the worker restarts, and projector windows connect only when told to
+                for (const id of new Set([...this.wanted, ...ProjectionWindows.allTargets()])) this.wire(id)
             } else if (msg.type === "presentNeedTarget") {
                 this.wire(msg.targetId)
             } else if (msg.type === "presentConnected") {

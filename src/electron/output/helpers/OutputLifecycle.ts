@@ -67,8 +67,9 @@ export class OutputLifecycle {
     }
 
     private static displaysChanged() {
-        this.restoreAllOutputBounds()
+        // first, so nothing that fails below can leave a projector over the operator's controls
         ProjectionWindows.syncDisplays()
+        this.restoreAllOutputBounds()
     }
 
     static restoreAllOutputBounds() {
