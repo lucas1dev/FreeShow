@@ -540,6 +540,7 @@ export function matchDisplay(screen: ProjectorConfig["screen"], displays: Displa
 - [ ] **Step 2: Implementar e ver passar.** `display-added` espera 1 s, como já faz `restoreAllOutputBounds`.
 - [ ] **Step 3: Aplicar `onLost`.** Em `"fit"`, o projetor que sobrou mostra a tela virtual inteira, sem mesclagem. Em `"keep"`, mantém a metade dele, com a mesclagem.
 - [ ] **Step 4: Avisar o operador.** Texto: "P2 desconectado", com o cabo e o adaptador USB-C como o que conferir.
+  Se todos os projetores caírem, o botão da barra superior precisa mostrar o estado real. `syncDisplays` e `update` enviam `OUTPUT_STATE` quando a última janela fecha e quando a primeira volta.
 - [ ] **Step 5: Teste físico.** Puxar o cabo HDMI três vezes durante um vídeo. P1 não pisca e P2 volta sozinho em até 5 s.
 - [ ] **Step 6: Commit** `feat(projection): survive a lost projector`
 
