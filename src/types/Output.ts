@@ -1,3 +1,4 @@
+import type { ProjectionConfig } from "./Projection"
 import type { Cropping, Resolution } from "./Settings"
 import type { OutBackground, OutScene, OutSlide, OutTransition } from "./Show"
 
@@ -17,6 +18,7 @@ export interface Output {
     boundsLocked?: boolean
     cropping?: Cropping
     blending?: { left: number; right: number; rotate: number; opacity: number; centered: boolean; offset: number }
+    projection?: ProjectionConfig
     screen: string | null
     alwaysOnTop?: boolean
     transparent?: boolean

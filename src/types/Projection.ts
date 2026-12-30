@@ -1,0 +1,280 @@
+// Panoramic projection: one virtual canvas shared by several projectors.
+// Pure module (no Electron, no DOM), imported by both the main process and the interface.
+
+export type Size = { width: number; height: number }
+export type Rect = Size & { x: number; y: number }
+export type Point = { x: number; y: number }
+export type Seam = { start: number; end: number } // virtual canvas px, along the arrangement axis
+export type BlendCurve = "cosine" | "linear" | "smooth" // smooth: 3t² − 2t³
+export type Corners = [Point, Point, Point, Point] // TL, TR, BR, BL; 0..1 of the projector
+export type ProjectionMesh = { cols: number; rows: number; offsets: Point[]; smooth: boolean } // offsets 0..1
+
+export interface ProjectorConfig {
+    id: string // "p1", "p2"...
+    name: string
+    screen: { id: string; label: string; width: number; height: number } | null // width and height in physical px
+    output: Size
+    region: Rect // virtual canvas px; may go past the edge, and the excess stays black
+    corners: Corners
+    mesh: ProjectionMesh | null
+    brightness: number // 0..1
+    gain: [number, number, number]
+}
+export interface ProjectionConfig {
+    enabled: boolean
+    canvas: Size
+    arrangement: "row" | "column"
+    layout: "auto" | "manual" // manual: start and size per projector
+    overlap: number // px, auto layout only
+    seams: Seam[] // seams[i]: between projectors[i] and projectors[i + 1]
+    curve: BlendCurve
+    gamma: number
+    blackLevel: number // 0..0.2
+    onLost: "keep" | "fit"
+    projectors: ProjectorConfig[]
+}
+export type DisplayInfo = { id: string; label: string; bounds: Rect; scaleFactor: number; frequency: number } // bounds in points, as in Electron
+export type ProjectionIssue = { code: "no_display" | "missing_display" | "duplicate_display" | "operator_display" | "no_overlap" | "triple_overlap" | "mixed_refresh"; projectorId: string }
+
+const MIN_PROJECTORS = 2
+const MIN_SEAM = 8
+
+export function createProjection(count = 2, output: Size = { width: 1920, height: 1080 }, overlap = 288): ProjectionConfig {
+    const empty: ProjectionConfig = {
+        enabled: true,
+        canvas: { width: 0, height: 0 },
+        arrangement: "row",
+        layout: "auto",
+        overlap,
+        seams: [],
+        curve: "cosine",
+        gamma: 2.2,
+        blackLevel: 0,
+        onLost: "keep",
+        projectors: [createProjector(0, output)]
+    }
+
+    return applyLayout(empty, { count })
+}
+
+export function applyLayout(config: ProjectionConfig, patch: Partial<Pick<ProjectionConfig, "arrangement" | "overlap">> & { count?: number }): ProjectionConfig {
+    const next = copy(config)
+    next.layout = "auto"
+    next.arrangement = patch.arrangement ?? next.arrangement
+    next.overlap = patch.overlap ?? next.overlap
+
+    const count = Math.max(MIN_PROJECTORS, patch.count ?? next.projectors.length)
+    const output = next.projectors[0].output
+    next.projectors = Array.from({ length: count }, (_, i) => next.projectors[i] || createProjector(i, output))
+
+    autoLayout(next)
+    next.seams = next.projectors.slice(1).map((_, i) => physicalOverlap(next, i))
+
+    return next
+}
+
+export function setRegion(config: ProjectionConfig, projectorId: string, region: { start: number; size: number }): ProjectionConfig {
+    const next = copy(config)
+    const projector = next.projectors.find((a) => a.id === projectorId)
+    if (!projector) return next
+
+    next.layout = "manual"
+    placeAlong(next, projector, region.start, region.size)
+    const shift = fitCanvas(next)
+    carrySeams(config, next, shift)
+
+    return next
+}
+
+export function setSeam(config: ProjectionConfig, index: number, seam: Seam): ProjectionConfig {
+    const next = copy(config)
+    if (!next.seams[index]) return next
+
+    const overlap = physicalOverlap(next, index)
+    if (overlap.start < overlap.end) next.seams[index] = limitSeam(seam, overlap)
+
+    return next
+}
+
+export function physicalOverlap(config: ProjectionConfig, index: number): Seam {
+    const { start, size } = axis(config)
+    const first = config.projectors[index].region
+    const second = config.projectors[index + 1].region
+
+    return { start: Math.max(first[start], second[start]), end: Math.min(first[start] + first[size], second[start] + second[size]) }
+}
+
+/** Pixels turned off at the end of projector `index` and at the start of the next one */
+export function seamCuts(config: ProjectionConfig, index: number): { before: number; after: number } {
+    const overlap = physicalOverlap(config, index)
+    if (overlap.start >= overlap.end) return { before: 0, after: 0 }
+
+    const seam = config.seams[index]
+    return { before: overlap.end - seam.end, after: seam.start - overlap.start }
+}
+
+export function setScreen(config: ProjectionConfig, projectorId: string, display: DisplayInfo | null): ProjectionConfig {
+    const next = copy(config)
+    const projector = next.projectors.find((a) => a.id === projectorId)
+    if (!projector) return next
+
+    if (!display) {
+        projector.screen = null
+        return next
+    }
+
+    const width = Math.round(display.bounds.width * display.scaleFactor)
+    const height = Math.round(display.bounds.height * display.scaleFactor)
+    projector.screen = { id: display.id, label: display.label, width, height }
+    projector.output = { width, height }
+
+    // the region follows the projector's proportion
+    if (next.layout === "auto") autoLayout(next)
+    else {
+        const { start, size } = axis(next)
+        placeAlong(next, projector, projector.region[start], projector.region[size])
+        fitCanvas(next) // starts are unchanged, so nothing shifts
+    }
+    carrySeams(config, next)
+
+    return next
+}
+
+export function validateProjection(config: ProjectionConfig, displays: DisplayInfo[], operatorDisplayId: string): ProjectionIssue[] {
+    const issues: ProjectionIssue[] = []
+    const used: string[] = []
+    let refreshRate: number | null = null
+
+    config.projectors.forEach((projector, i) => {
+        const add = (code: ProjectionIssue["code"]) => issues.push({ code, projectorId: projector.id })
+
+        if (!projector.screen) add("no_display")
+        else {
+            const id = projector.screen.id
+            const display = displays.find((a) => a.id === id)
+
+            if (!display) add("missing_display")
+            if (id === operatorDisplayId) add("operator_display")
+            if (used.includes(id)) add("duplicate_display")
+            used.push(id)
+
+            // rounded, so 59.94 and 60 Hz count as equal
+            if (display) {
+                const frequency = Math.round(display.frequency)
+                if (refreshRate === null) refreshRate = frequency
+                else if (frequency !== refreshRate) add("mixed_refresh")
+            }
+        }
+
+        if (i > 0 && !crosses(config, i - 1, i)) add("no_overlap")
+        if (config.projectors.slice(0, Math.max(0, i - 1)).some((_, other) => crosses(config, other, i))) add("triple_overlap")
+    })
+
+    return issues
+}
+
+/** Issues that keep the projectors from turning on (mixed refresh rates are only a warning) */
+export function blockingIssues(issues: ProjectionIssue[]): ProjectionIssue[] {
+    return issues.filter((a) => a.code !== "mixed_refresh")
+}
+
+export function projectorTargetId(outputId: string, projectorId: string): string {
+    return `${outputId}#${projectorId}`
+}
+
+/// HELPERS ///
+
+function copy(config: ProjectionConfig): ProjectionConfig {
+    return JSON.parse(JSON.stringify(config))
+}
+
+function createProjector(index: number, output: Size): ProjectorConfig {
+    return {
+        id: `p${index + 1}`,
+        name: `P${index + 1}`,
+        screen: null,
+        output: { width: output.width, height: output.height },
+        region: { x: 0, y: 0, width: 0, height: 0 },
+        corners: [
+            { x: 0, y: 0 },
+            { x: 1, y: 0 },
+            { x: 1, y: 1 },
+            { x: 0, y: 1 }
+        ],
+        mesh: null,
+        brightness: 1,
+        gain: [1, 1, 1]
+    }
+}
+
+// property names along the arrangement axis and across it
+function axis(config: ProjectionConfig) {
+    if (config.arrangement === "column") return { start: "y", size: "height", cross: "x", crossSize: "width" } as const
+    return { start: "x", size: "width", cross: "y", crossSize: "height" } as const
+}
+
+function placeAlong(config: ProjectionConfig, projector: ProjectorConfig, position: number, length: number) {
+    const { start, size, crossSize } = axis(config)
+
+    projector.region[start] = position
+    projector.region[size] = length
+    projector.region[crossSize] = Math.round((length * projector.output[crossSize]) / projector.output[size])
+}
+
+// equal sizes along the axis (the first projector's), evenly overlapped
+function autoLayout(config: ProjectionConfig) {
+    const length = config.projectors[0].output[axis(config).size]
+    config.overlap = Math.max(0, Math.min(config.overlap, Math.floor(length / 2)))
+
+    config.projectors.forEach((projector, i) => placeAlong(config, projector, i * (length - config.overlap), length))
+    fitCanvas(config)
+}
+
+// moves the first region to 0 and sizes the canvas; returns how far the regions moved
+function fitCanvas(config: ProjectionConfig): number {
+    const { start, size, cross, crossSize } = axis(config)
+    const regions = config.projectors.map((a) => a.region)
+
+    const shift = -Math.min(...regions.map((a) => a[start]))
+    regions.forEach((a) => (a[start] += shift))
+
+    // the smallest projector sets the usable size, kept even for the video pipeline
+    const usable = Math.floor(Math.min(...regions.map((a) => a[crossSize])) / 2) * 2
+    regions.forEach((a) => (a[cross] = Math.floor((usable - a[crossSize]) / 2)))
+
+    config.canvas[size] = Math.max(...regions.map((a) => a[start] + a[size]))
+    config.canvas[crossSize] = usable
+
+    return shift
+}
+
+// a seam that filled the whole overlap keeps filling it, an adjusted one is only limited to it
+// `shift`: how far the canvas origin moved
+function carrySeams(previous: ProjectionConfig, next: ProjectionConfig, shift = 0) {
+    next.seams = previous.seams.map((seam, i) => {
+        const before = physicalOverlap(previous, i)
+        const after = physicalOverlap(next, i)
+        const moved = { start: seam.start + shift, end: seam.end + shift }
+
+        // without an overlap there is nothing to fit into: keep the last valid seam
+        if (after.start >= after.end) return moved
+        if (seam.start === before.start && seam.end === before.end) return after
+        return limitSeam(moved, after)
+    })
+}
+
+function limitSeam(seam: Seam, overlap: Seam): Seam {
+    const minimum = Math.min(MIN_SEAM, overlap.end - overlap.start)
+    const start = Math.max(overlap.start, Math.min(seam.start, overlap.end - minimum))
+    const end = Math.max(start + minimum, Math.min(seam.end, overlap.end))
+
+    return { start, end }
+}
+
+function crosses(config: ProjectionConfig, first: number, second: number): boolean {
+    const { start, size } = axis(config)
+    const a = config.projectors[first].region
+    const b = config.projectors[second].region
+
+    return Math.max(a[start], b[start]) < Math.min(a[start] + a[size], b[start] + b[size])
+}

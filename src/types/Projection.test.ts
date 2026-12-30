@@ -1,0 +1,250 @@
+import { describe, expect, it } from "vitest"
+import { applyLayout, blockingIssues, createProjection, physicalOverlap, projectorTargetId, seamCuts, setRegion, setScreen, setSeam, validateProjection, type DisplayInfo } from "./Projection"
+
+function display(id: string, width = 1920, height = 1080, scaleFactor = 1, frequency = 60): DisplayInfo {
+    return { id, label: `Display ${id}`, bounds: { x: 0, y: 0, width, height }, scaleFactor, frequency }
+}
+
+// each id goes to the projector in the same position
+function withScreens(ids: string[], displays: DisplayInfo[]) {
+    return ids.reduce(
+        (config, id, i) =>
+            setScreen(
+                config,
+                `p${i + 1}`,
+                displays.find((a) => a.id === id)!
+            ),
+        createProjection(ids.length)
+    )
+}
+
+describe("createProjection", () => {
+    it("cria a tela virtual de referência", () => {
+        const p = createProjection()
+        expect(p.canvas).toEqual({ width: 3552, height: 1080 })
+        expect(p.projectors.map((a) => a.region.x)).toEqual([0, 1632])
+        expect(p.seams).toEqual([{ start: 1632, end: 1920 }])
+    })
+
+    it("começa com os valores padrão", () => {
+        const p = createProjection()
+        expect(p).toMatchObject({ enabled: true, arrangement: "row", layout: "auto", overlap: 288, curve: "cosine", gamma: 2.2, blackLevel: 0, onLost: "keep" })
+        expect(p.projectors.map((a) => [a.id, a.name])).toEqual([
+            ["p1", "P1"],
+            ["p2", "P2"]
+        ])
+        expect(p.projectors[0]).toEqual({
+            id: "p1",
+            name: "P1",
+            screen: null,
+            output: { width: 1920, height: 1080 },
+            region: { x: 0, y: 0, width: 1920, height: 1080 },
+            corners: [
+                { x: 0, y: 0 },
+                { x: 1, y: 0 },
+                { x: 1, y: 1 },
+                { x: 0, y: 1 }
+            ],
+            mesh: null,
+            brightness: 1,
+            gain: [1, 1, 1]
+        })
+    })
+})
+
+describe("applyLayout", () => {
+    it("aceita três projetores e coluna", () => {
+        expect(applyLayout(createProjection(), { count: 3 }).canvas.width).toBe(5184)
+        const column = applyLayout(createProjection(), { arrangement: "column", overlap: 162 })
+        expect(column.canvas).toEqual({ width: 1920, height: 1998 })
+        expect(column.projectors[1].region.y).toBe(918)
+    })
+
+    it("mantém pelo menos dois projetores", () => {
+        expect(applyLayout(createProjection(3), { count: 1 }).projectors.map((a) => a.id)).toEqual(["p1", "p2"])
+    })
+
+    it("mudar o layout preserva tela, cantos e brilho de cada projetor", () => {
+        const p = setScreen(createProjection(), "p1", display("2"))
+        p.projectors[0].brightness = 0.94
+        p.projectors[0].corners[0] = { x: 0.01, y: 0.02 }
+        const changed = applyLayout(p, { overlap: 384 }).projectors[0]
+        expect(changed.brightness).toBe(0.94)
+        expect(changed.corners[0]).toEqual({ x: 0.01, y: 0.02 })
+        expect(changed.screen?.id).toBe("2")
+    })
+
+    it("limita a sobreposição a metade do projetor", () => {
+        expect(applyLayout(createProjection(), { overlap: 5000 }).overlap).toBe(960)
+    })
+
+    it("volta ao modo automático, com larguras iguais e emendas inteiras", () => {
+        const manual = setSeam(setRegion(createProjection(), "p2", { start: 1712, size: 1840 }), 0, { start: 1750, end: 1800 })
+        const auto = applyLayout(manual, {})
+        expect(auto.layout).toBe("auto")
+        expect(auto.projectors.map((a) => a.region.width)).toEqual([1920, 1920])
+        expect(auto.seams).toEqual([{ start: 1632, end: 1920 }])
+    })
+})
+
+describe("emendas", () => {
+    it("cortes desiguais saem de um único início e fim", () => {
+        const p = setSeam(createProjection(), 0, { start: 1680, end: 1840 })
+        expect(physicalOverlap(p, 0)).toEqual({ start: 1632, end: 1920 })
+        expect(seamCuts(p, 0)).toEqual({ before: 80, after: 48 })
+    })
+
+    it("a mesclagem não sai da sobreposição física", () => {
+        expect(setSeam(createProjection(), 0, { start: 1500, end: 2000 }).seams[0]).toEqual({ start: 1632, end: 1920 })
+    })
+
+    it("a mesclagem tem pelo menos 8 px", () => {
+        expect(setSeam(createProjection(), 0, { start: 1700, end: 1700 }).seams[0]).toEqual({ start: 1700, end: 1708 })
+        expect(setSeam(createProjection(), 0, { start: 1919, end: 1920 }).seams[0]).toEqual({ start: 1912, end: 1920 })
+    })
+
+    it("sem sobreposição, não há o que ajustar nem cortar", () => {
+        const apart = setRegion(createProjection(), "p2", { start: 2100, size: 1920 })
+        const overlap = physicalOverlap(apart, 0)
+        expect(overlap.start).toBeGreaterThanOrEqual(overlap.end)
+        expect(setSeam(apart, 0, { start: 2100, end: 2200 })).toEqual(apart)
+        expect(seamCuts(apart, 0)).toEqual({ before: 0, after: 0 })
+    })
+})
+
+describe("setRegion", () => {
+    it("projetores com larguras diferentes", () => {
+        let p = setRegion(createProjection(), "p1", { start: 0, size: 2000 })
+        p = setRegion(p, "p2", { start: 1712, size: 1840 })
+        expect(p.layout).toBe("manual")
+        expect(p.canvas).toEqual({ width: 3552, height: 1034 })
+        expect(p.projectors[0].region).toEqual({ x: 0, y: -46, width: 2000, height: 1125 })
+        expect(p.projectors[1].region).toEqual({ x: 1712, y: -1, width: 1840, height: 1035 })
+        expect(p.seams[0]).toEqual({ start: 1712, end: 2000 })
+    })
+
+    it("o menor início vira 0, e regiões e emendas andam juntas", () => {
+        const adjusted = setSeam(createProjection(), 0, { start: 1680, end: 1840 })
+        const p = setRegion(adjusted, "p1", { start: -100, size: 1920 })
+        expect(p.projectors.map((a) => a.region.x)).toEqual([0, 1732])
+        expect(p.canvas.width).toBe(3652)
+        // P1 moved away from P2 by 100 px, and both regions plus the seam shifted by 100 px
+        expect(physicalOverlap(p, 0)).toEqual({ start: 1732, end: 1920 })
+        expect(p.seams[0]).toEqual({ start: 1780, end: 1920 })
+    })
+
+    it("limita a emenda ajustada à mão à nova sobreposição", () => {
+        const adjusted = setSeam(createProjection(), 0, { start: 1680, end: 1840 })
+        expect(setRegion(adjusted, "p2", { start: 1700, size: 1920 }).seams[0]).toEqual({ start: 1700, end: 1840 })
+        expect(setRegion(adjusted, "p2", { start: 1600, size: 1920 }).seams[0]).toEqual({ start: 1680, end: 1840 })
+    })
+
+    it("em coluna, início e tamanho são verticais", () => {
+        const column = applyLayout(createProjection(), { arrangement: "column", overlap: 162 })
+        const p = setRegion(column, "p2", { start: 900, size: 1125 })
+        expect(p.projectors[1].region).toEqual({ x: -40, y: 900, width: 2000, height: 1125 })
+        expect(p.canvas).toEqual({ width: 1920, height: 2025 })
+        expect(p.seams[0]).toEqual({ start: 900, end: 1080 })
+    })
+})
+
+describe("validateProjection", () => {
+    const displays = [display("1"), display("2"), display("3"), display("4")]
+    const codes = (issues: ReturnType<typeof validateProjection>) => issues.map((a) => [a.code, a.projectorId])
+
+    it("aceita uma configuração completa", () => {
+        expect(validateProjection(withScreens(["2", "3"], displays), displays, "1")).toEqual([])
+    })
+
+    it("acusa projetores sem sobreposição e mantém a última emenda", () => {
+        const apart = setRegion(withScreens(["2", "3"], displays), "p2", { start: 2100, size: 1920 })
+        expect(codes(validateProjection(apart, displays, "1"))).toEqual([["no_overlap", "p2"]])
+        expect(apart.seams).toEqual([{ start: 1632, end: 1920 }])
+    })
+
+    it("acusa três projetores no mesmo ponto", () => {
+        const three = setRegion(withScreens(["2", "3", "4"], displays), "p3", { start: 1800, size: 1920 })
+        expect(codes(validateProjection(three, displays, "1"))).toEqual([["triple_overlap", "p3"]])
+    })
+
+    it("avisa quando as taxas diferem", () => {
+        const mixed = [display("2"), display("3", 1920, 1080, 1, 144)]
+        const issues = validateProjection(withScreens(["2", "3"], mixed), mixed, "1")
+        expect(codes(issues)).toEqual([["mixed_refresh", "p2"]])
+        expect(blockingIssues(issues)).toEqual([])
+    })
+
+    it("59,94 e 60 Hz contam como iguais", () => {
+        const similar = [display("2", 1920, 1080, 1, 59.94), display("3")]
+        expect(validateProjection(withScreens(["2", "3"], similar), similar, "1")).toEqual([])
+    })
+
+    it("recusa a tela do operador e tela ausente", () => {
+        const config = withScreens(["1", "9"], [display("1"), display("9")])
+        const issues = validateProjection(config, [display("1"), display("2")], "1")
+        expect(codes(issues)).toEqual([
+            ["operator_display", "p1"],
+            ["missing_display", "p2"]
+        ])
+        expect(blockingIssues(issues)).toEqual(issues)
+    })
+
+    it("recusa tela repetida", () => {
+        expect(codes(validateProjection(withScreens(["2", "2"], displays), displays, "1"))).toEqual([["duplicate_display", "p2"]])
+    })
+
+    it("recusa projetor sem tela", () => {
+        expect(codes(validateProjection(createProjection(), displays, "1"))).toEqual([
+            ["no_display", "p1"],
+            ["no_display", "p2"]
+        ])
+    })
+})
+
+describe("setScreen", () => {
+    it("usa o tamanho físico da tela, sem mexer no layout nem nas emendas", () => {
+        const before = setSeam(createProjection(), 0, { start: 1680, end: 1840 })
+        const p = setScreen(before, "p1", display("2", 960, 540, 2))
+        expect(p.projectors[0].screen).toEqual({ id: "2", label: "Display 2", width: 1920, height: 1080 })
+        expect(p.projectors[0].output).toEqual({ width: 1920, height: 1080 })
+        expect(p.layout).toBe("auto")
+        expect(p.canvas).toEqual(before.canvas)
+        expect(p.projectors[0].region).toEqual(before.projectors[0].region)
+        expect(p.seams).toEqual(before.seams)
+    })
+
+    it("ajusta a região à proporção da tela", () => {
+        const p = setScreen(createProjection(), "p2", display("3", 1280, 800))
+        expect(p.projectors[1].output).toEqual({ width: 1280, height: 800 })
+        expect(p.projectors[1].region).toEqual({ x: 1632, y: -60, width: 1920, height: 1200 })
+        expect(p.canvas).toEqual({ width: 3552, height: 1080 })
+    })
+
+    it("sem tela, mantém o tamanho de saída", () => {
+        const p = setScreen(setScreen(createProjection(), "p2", display("3", 1280, 800)), "p2", null)
+        expect(p.projectors[1].screen).toBeNull()
+        expect(p.projectors[1].output).toEqual({ width: 1280, height: 800 })
+    })
+})
+
+describe("cópias e ids", () => {
+    it("não muda o objeto recebido", () => {
+        const p = createProjection()
+        const snapshot = JSON.parse(JSON.stringify(p))
+        const results = [applyLayout(p, { count: 3, overlap: 100 }), setRegion(p, "p1", { start: -50, size: 2000 }), setSeam(p, 0, { start: 1700, end: 1800 }), setScreen(p, "p2", display("3", 1280, 800))]
+        expect(p).toEqual(snapshot)
+
+        // changing a result must not reach the original either
+        results.forEach((result) => {
+            expect(result).not.toBe(p)
+            result.projectors[0].corners[0].x = 0.5
+            result.projectors[0].gain[0] = 0.5
+            result.seams[0].start = 1
+        })
+        expect(p).toEqual(snapshot)
+    })
+
+    it("monta o id da janela do projetor", () => {
+        expect(projectorTargetId("abc", "p1")).toBe("abc#p1")
+    })
+})
