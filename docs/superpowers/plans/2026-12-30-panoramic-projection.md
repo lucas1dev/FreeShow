@@ -356,17 +356,18 @@ export class ProjectionRenderer {
 
 ---
 
-## Pendências que vieram do CP1
+## Pendências que vieram do CP1 e do CP2
 
 Encontradas nas revisões e deixadas de propósito para a tarefa que mexe no mesmo ponto.
 
 | Tarefa | Pendência |
 |---|---|
-| 6 | `ProjectionRenderer.destroy()` não é usado: aproveitar na recuperação do contexto WebGL ou remover |
-| 7 | Antes do ajuste ao vivo: um `OUTPUT_STATE` atrasado pode sobrescrever o estado mais novo na interface |
-| 7 | Mudança de layout ao vivo usa a região nova no quadro antigo por um instante: esperar o quadro com a proporção nova |
-| 7 | Limitar a gama de 1,0 a 3,0 no campo |
-| 8 | A dica "O centro da imagem cai na emenda" volta a dizer "na etapa 4" |
+| 8 | Dividir `config/testing/outputs/projection.test.ts` por assunto antes de crescer mais |
+| 8 | Testar que o buffer do quadro é liberado mesmo quando o desenho falha |
+| 9 | A dica "O centro da imagem cai na emenda" volta a dizer "na etapa 4", e a dica da mesclagem volta a citar o branco dessa etapa |
+| 9 | Os padrões de teste também terminam em `ProjectionWindows.endTransient`, se a janela principal travar |
+| 11 | Com um projetor sem tela, o ajuste ao vivo não chega aos outros até clicar em "Aplicar" |
+| 12 | Decidir se o app desliga o bloqueio de WebGL do Chromium: hoje, duas falhas da placa de vídeo em 2 minutos deixam os projetores pretos por até 2 minutos |
 | 11 | Reabrir a tela que voltou precisa de caminho próprio: `ProjectionWindows.update` recusa troca de tela |
 | 11 | "Voltar agora" não desfaz quando "Aplicar" só reabriu um projetor que tinha perdido a janela |
 | 11 | O aviso "Estas mudanças ainda não estão nos projetores" fica errado quando só a tela caiu |
@@ -393,7 +394,7 @@ export function projectorWeight(config: ProjectionConfig, index: number, positio
 export function outputLevel(signal: number, black: number): number // black + (1 - black) * signal
 ```
 
-- [ ] **Step 1: Testes que falham**
+- [x] **Step 1: Testes que falham**
 
 ```ts
 it("as duas metades somam 100% de luz em qualquer ponto", () => {
@@ -421,8 +422,8 @@ it("preto só levanta o piso", () => {
 })
 ```
 
-- [ ] **Step 2: Rodar, ver falhar, implementar, ver passar.** Run: `npx vitest run --config config/testing/vitest.config.ts src/types/projectionMath.test.ts`
-- [ ] **Step 3: Teste de pixel que falha.** Tela branca, `blackLevel: 0`. Em P1, ler x = 1632 + 72, 1632 + 144 e 1632 + 216. Esperado: 237, 186 e 106, com tolerância de 2. Repetir com a emenda de 1680 a 1840:
+- [x] **Step 2: Rodar, ver falhar, implementar, ver passar.** Run: `npx vitest run --config config/testing/vitest.config.ts src/types/projectionMath.test.ts`
+- [x] **Step 3: Teste de pixel que falha.** Tela branca, `blackLevel: 0`. Em P1, ler x = 1632 + 72, 1632 + 144 e 1632 + 216. Esperado: 237, 186 e 106, com tolerância de 2. Repetir com a emenda de 1680 a 1840:
 
 | Janela | x local | Esperado |
 |---|---|---|
@@ -430,10 +431,10 @@ it("preto só levanta o piso", () => {
 | P2 | 28, 128, 228 | 0, 186, 255 |
 
 Com `blackLevel: 0.03` e tela preta, P1 lê 8 em x = 100 e 0 em x = 1860. A parte apagada continua dentro da sobreposição física, onde os dois projetores já somam luz residual.
-- [ ] **Step 4: Implementar no shader.** Calcular o peso como `projectorWeight`, pela posição na tela virtual em relação ao início e ao fim da emenda, e só então aplicar a gama. Depois ganho, brilho e, por último, preto, que usa `physicalOverlap` e não a emenda. As fórmulas em GLSL repetem as de `projectionMath.ts`, com um comentário em cada arquivo apontando para o outro.
-- [ ] **Step 5: Teste de recuperação.** Chamar `WEBGL_lose_context.loseContext()` na janela de P1 e, dois frames depois, repetir a leitura de x = 100. Esperado: branco.
-- [ ] **Step 6: Rodar e ver passar.** Run: `npm run build && npx playwright test --config config/testing/outputs/playwright.config.ts projection`
-- [ ] **Step 7: Commit** `feat(projection): gamma-correct edge blending`
+- [x] **Step 4: Implementar no shader.** Calcular o peso como `projectorWeight`, pela posição na tela virtual em relação ao início e ao fim da emenda, e só então aplicar a gama. Depois ganho, brilho e, por último, preto, que usa `physicalOverlap` e não a emenda. As fórmulas em GLSL repetem as de `projectionMath.ts`, com um comentário em cada arquivo apontando para o outro.
+- [x] **Step 5: Teste de recuperação.** Chamar `WEBGL_lose_context.loseContext()` na janela de P1 e, dois frames depois, repetir a leitura de x = 100. Esperado: branco.
+- [x] **Step 6: Rodar e ver passar.** Run: `npm run build && npx playwright test --config config/testing/outputs/playwright.config.ts projection`
+- [x] **Step 7: Commit** `feat(projection): gamma-correct edge blending`
 
 ### Task 7: Etapa Mesclagem (tela 06)
 
@@ -443,13 +444,15 @@ Com `blackLevel: 0.03` e tela preta, P1 lê 8 em x = 100 e 0 em x = 1860. A part
 **Interfaces:**
 - Consumes: `projectorWeight` para o gráfico; `setSeam` e `seamCuts`; `SET_VALUE` com a chave `projection` para ajuste ao vivo
 
-- [ ] **Step 1: Montar a tela.** "Início" e "Fim" por emenda, em campo e em duas alças sobre a imagem ampliada; setas movem 1 px, com Shift 10 px. Mostrar o corte de cada projetor em px. "Redefinir" volta à sobreposição inteira. Com três ou mais projetores, um seletor escolhe a emenda. Faixas: gama 1,0 a 3,0 (passo 0,05), preto 0 a 20%, brilho 50 a 100%. "Ver sem mesclagem" vale só enquanto pressionado e nunca é salvo.
-- [ ] **Step 2: Ajuste ao vivo.** Arrastar envia no máximo uma atualização por frame e não recria janelas.
-- [ ] **Step 3: Orientação correta.** Texto da dica: "Emenda clara: diminua o gama. Emenda escura: aumente."
-- [ ] **Step 4: Verificar.** Run: `npm run test:svelte && npm run test:format`. Expected: PASS.
-- [ ] **Step 5: Commit** `feat(projection): blending controls`
+- [x] **Step 1: Montar a tela.** "Início" e "Fim" por emenda, em campo e em duas alças sobre a imagem ampliada; setas movem 1 px, com Shift 10 px. Mostrar o corte de cada projetor em px. "Redefinir" volta à sobreposição inteira. Com três ou mais projetores, um seletor escolhe a emenda. Faixas: gama 1,0 a 3,0 (passo 0,05), preto 0 a 20%, brilho 50 a 100%. "Ver sem mesclagem" vale só enquanto pressionado e nunca é salvo.
+- [x] **Step 2: Ajuste ao vivo.** Arrastar envia no máximo uma atualização por frame e não recria janelas.
+- [x] **Step 3: Orientação correta.** Texto da dica: "Emenda clara: diminua o gama. Emenda escura: aumente."
+- [x] **Step 4: Verificar.** Run: `npm run test:svelte && npm run test:format`. Expected: PASS.
+- [x] **Step 5: Commit** `feat(projection): blending controls`
 
 **➡ CHECKPOINT 2:** na parede, com branco, cinza 50% e preto. Repetir com cortes desiguais, por exemplo 1680 a 1840. Fotografar com exposição travada. A imagem precisa estar alinhada fisicamente neste ponto.
+
+Estado em 30/12/2026: código e testes automáticos prontos, app de teste gerado. A conferência na parede ainda não foi feita. A pedido do usuário, o CP3 começa sem esperar por ela; se a emenda aparecer na parede, a correção passa na frente.
 
 ---
 
