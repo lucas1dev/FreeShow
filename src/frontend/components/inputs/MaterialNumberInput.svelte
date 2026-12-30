@@ -1,5 +1,5 @@
 <script lang="ts">
-    import { createEventDispatcher, onMount } from "svelte"
+    import { createEventDispatcher, onMount, tick } from "svelte"
     import { translateText } from "../../utils/language"
     import Icon from "../helpers/Icon.svelte"
     import MaterialButton from "./MaterialButton.svelte"
@@ -23,6 +23,9 @@
     export let padLength = 0
     export let enableKeyframe = false
     export let hasTimelineAction = false
+    // for a value that is heavy to apply: the slider applies when released, and the field always goes back to the value in use
+    export let applyOnRelease = false
+    export let suffix: ((value: number) => string) | null = null
 
     // a string might be passed in
     $: rawInput = padLength ? String(numberValue).padStart(padLength, "0") : String(Number(numberValue.toFixed(maxDecimals)))
@@ -40,6 +43,7 @@
 
     function updateValue(newVal: number | string) {
         if (disabled) return
+        if (applyOnRelease) tick().then(showValueInUse)
 
         // convert , to .
         let normalizedVal = typeof newVal === "string" ? newVal.replace(/,/g, ".") : newVal
@@ -68,6 +72,11 @@
 
         dispatch("input", numberValue)
         dispatch("change", numberValue)
+    }
+
+    function showValueInUse() {
+        numberValue = Number(value || 0)
+        rawInput = String(numberValue)
     }
 
     function handleInput(e: Event) {
@@ -156,6 +165,9 @@
 
     <div class="input-wrapper">
         <input bind:this={inputElem} value={rawInput} type="text" {id} {placeholder} {disabled} {autofocus} {step} {min} {max} class="input edit" class:noValue={hideWhenZero && !padLength && !numberValue} on:keydown={handleKeyDown} on:input={handleInput} on:change={handleChange} inputmode="decimal" autocomplete="off" />
+        {#if suffix}
+            <span class="suffix"><span>{rawInput}</span> {suffix(numberValue)}</span>
+        {/if}
 
         <div class="buttons">
             <button type="button" class="inc" on:click={(e) => increment(e.shiftKey ? step * 10 : step)} tabindex="-1" disabled={disabled || (max !== null && numberValue >= max)}>
@@ -177,7 +189,7 @@
 
     {#if showSlider}
         <div class="slider-wrapper" style="padding-right: {defaultValue === null ? 40 : 70}px;">
-            <input tabindex="-1" class="slider" type="range" {disabled} min={sliderMin} max={sliderMax} step={sliderStep} bind:value={numberValue} on:input={() => updateValue(numberValue)} style="--slider-fill: {sliderPercent}%;" />
+            <input tabindex="-1" class="slider" type="range" {disabled} min={sliderMin} max={sliderMax} step={sliderStep} bind:value={numberValue} on:input={() => (applyOnRelease ? null : updateValue(numberValue))} on:change={() => (applyOnRelease ? updateValue(numberValue) : null)} style="--slider-fill: {sliderPercent}%;" />
         </div>
     {/if}
 
@@ -265,6 +277,22 @@
     }
     .input:not(:focus)::placeholder {
         opacity: 0;
+    }
+
+    /* follows the number, which the hidden copy keeps clear */
+    .suffix {
+        position: absolute;
+        left: 0.75rem;
+        padding: 0.75rem 0 0;
+        white-space: pre;
+        pointer-events: none;
+        z-index: 1;
+    }
+    .suffix span {
+        visibility: hidden;
+    }
+    .input:focus ~ .suffix {
+        display: none;
     }
 
     /* buttons */

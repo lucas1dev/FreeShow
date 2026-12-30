@@ -1,13 +1,14 @@
 import { BrowserWindow, screen, type BrowserWindowConstructorOptions, type WebContents } from "electron"
-import { getMainWindow, loadWindowContent } from "../.."
+import { getMainWindow, loadWindowContent, toApp } from "../.."
 import { OUTPUT } from "../../../types/Channels"
-import { blockingIssues, projectorTargetId, validateProjection, type DisplayInfo, type ProjectionConfig, type ProjectionIssue, type ProjectorConfig, type Rect } from "../../../types/Projection"
+import { PROJECTION_CONFIRM_MS, blockingIssues, canChangeWhileOn, projectionIssues, projectorTargetId, type DisplaysInUse, type ProjectionConfig, type ProjectionEnvironment, type ProjectorConfig, type Rect } from "../../../types/Projection"
 import { CaptureHelper } from "../../capture/CaptureHelper"
 import { outputOptions } from "../../utils/windowOptions"
 import { OutputHelper } from "../OutputHelper"
 import { useOutputPanel } from "./OutputAlwaysOnTop"
 import { OutputPresenter } from "./OutputPresenter"
 import { OutputVisibility } from "./OutputVisibility"
+import { RevertTimer } from "./projectionRevert"
 import { lowestRefresh, outputIdOf, presentTargetsFor, windowedBounds } from "./projectionTargets"
 import { RenderGroups } from "./RenderGroups"
 
@@ -20,72 +21,94 @@ type ProjectorWindow = { targetId: string; projectorId: string; window: BrowserW
 export class ProjectionWindows {
     private static configs = new Map<string, ProjectionConfig>()
     private static windows = new Map<string, ProjectorWindow>()
+    // settings nobody confirmed yet, with the ones to go back to; before: null when the projectors were off
+    private static unconfirmed = new Map<string, { timer: RevertTimer; before: ProjectionConfig | null }>()
+    // the main window, once the interface asked for the displays, and what it was told
+    private static followed: BrowserWindow | null = null
+    private static sentOperatorDisplayId = ""
     // a page that crashes again right after a reload waits this long for the next one
     private static readonly RELOAD_INTERVAL_MS = 5000
     // a page that has not announced itself by then is reloaded once
     private static readonly READY_LIMIT_MS = 10000
 
-    static environment(): { displays: DisplayInfo[]; operatorDisplayId: string; windowed: boolean } {
-        const displays = screen.getAllDisplays().map((a) => ({ id: a.id.toString(), label: a.label, bounds: a.bounds, scaleFactor: a.scaleFactor, frequency: a.displayFrequency }))
-        const mainWindow = getMainWindow()
-        const operatorDisplay = mainWindow ? screen.getDisplayMatching(mainWindow.getBounds()) : screen.getPrimaryDisplay()
+    static environment(): ProjectionEnvironment {
+        // the interface numbers the displays in this order, the same as in Screens.svelte
+        const sorted = screen.getAllDisplays().sort((a, b) => Number(b.internal) - Number(a.internal) || a.bounds.x - b.bounds.x)
+        const displays = sorted.map((a) => ({ id: a.id.toString(), label: a.label, bounds: a.bounds, scaleFactor: a.scaleFactor, frequency: a.displayFrequency }))
 
-        return { displays, operatorDisplayId: operatorDisplay.id.toString(), windowed: process.env.FS_PROJECTION_WINDOWED === "1" }
+        return { displays, operatorDisplayId: this.operatorDisplayId(), windowed: process.env.FS_PROJECTION_WINDOWED === "1" }
     }
 
-    static issues(config: ProjectionConfig): ProjectionIssue[] {
-        const { displays, operatorDisplayId, windowed } = this.environment()
-        const issues = validateProjection(config, displays, operatorDisplayId)
-        return windowed ? issues.filter((a) => a.code !== "no_display") : issues
+    /** the interface asks once, and gets every change from here on */
+    static followEnvironment(): ProjectionEnvironment {
+        const mainWindow = getMainWindow()
+        if (mainWindow && this.followed !== mainWindow) {
+            this.followed = mainWindow
+            mainWindow.on("move", () => {
+                if (this.operatorDisplayId() !== this.sentOperatorDisplayId) this.sendEnvironment()
+            })
+        }
+
+        const environment = this.environment()
+        this.sentOperatorDisplayId = environment.operatorDisplayId
+        return environment
+    }
+
+    static sendEnvironment() {
+        if (this.followed) toApp(OUTPUT, { channel: "PROJECTION_DISPLAYS", data: this.followEnvironment() })
     }
 
     /** false: no projector window exists, because something keeps them from turning on */
     static show(outputId: string, config: ProjectionConfig): boolean {
-        if (this.isActive(outputId)) {
-            this.update(outputId, config)
-            return this.hasWindows(outputId)
-        }
+        if (this.isActive(outputId)) this.update(outputId, config)
         // checked here because the displays may have changed since the projection was set up
-        if (blockingIssues(this.issues(config)).length) return false
-
-        this.configs.set(outputId, config)
-        config.projectors.forEach((projector, i) => {
-            const place = this.placeOf(config, projector, i)
-            if (place) this.open(outputId, projector.id, place)
-        })
-        this.updateRenderRate(outputId)
+        else if (blockingIssues(projectionIssues(config, this.environment())).length) return false
+        else this.apply(outputId, config)
 
         return this.hasWindows(outputId)
     }
 
-    /** opens, closes or moves only the windows whose display changed; the others just get the new config */
-    static update(outputId: string, config: ProjectionConfig) {
-        if (!this.isActive(outputId)) return
-        this.configs.set(outputId, config)
+    /** false: ignored, because of a problem in the new settings; the projectors keep the last valid ones */
+    static update(outputId: string, config: ProjectionConfig): boolean {
+        if (!this.isActive(outputId)) return false
+        if (!canChangeWhileOn(config, projectionIssues(config, this.environment()), this.displaysInUse(outputId))) return false
 
-        const issues = this.issues(config)
-        config.projectors.forEach((projector, i) => {
-            const current = this.windows.get(projectorTargetId(outputId, projector.id))
-            const has = (code: ProjectionIssue["code"]) => issues.some((a) => a.code === code && a.projectorId === projector.id)
+        this.apply(outputId, config)
+        return true
+    }
 
-            // never put a projector on the operator's display; one in use stays where it is, so a wrong choice does not turn it off
-            if (has("operator_display")) {
-                if (current) this.keepInPlace(current)
-                return
-            }
+    /** turns on or changes the projectors until `confirm`; `onTimeout` should call `revert`. false: refused, nothing changed */
+    static tryOut(outputId: string, config: ProjectionConfig, onTimeout: () => void): boolean {
+        const waiting = this.unconfirmed.get(outputId)
+        const before = waiting ? waiting.before : this.configs.get(outputId) || null
 
-            const place = this.placeOf(config, projector, i)
-            if (!place || has("duplicate_display")) {
-                if (current) this.close(current)
-            } else if (current) this.move(current, place)
-            else this.open(outputId, projector.id, place)
-        })
+        const accepted = this.isActive(outputId) ? this.update(outputId, config) : this.show(outputId, config)
+        if (!accepted) return false
 
-        for (const projector of this.windowsOf(outputId)) {
-            if (!config.projectors.some((a) => a.id === projector.projectorId)) this.close(projector)
-            else if (projector.ready) this.sendConfig(projector)
-        }
-        this.updateRenderRate(outputId)
+        const timer = waiting?.timer || new RevertTimer(PROJECTION_CONFIRM_MS, onTimeout)
+        timer.start()
+        this.unconfirmed.set(outputId, { timer, before })
+        return true
+    }
+
+    static confirm(outputId: string) {
+        this.unconfirmed.get(outputId)?.timer.confirm()
+        this.unconfirmed.delete(outputId)
+    }
+
+    static isUnconfirmed(outputId: string): boolean {
+        return this.unconfirmed.has(outputId)
+    }
+
+    /** back to the last confirmed settings, which it returns; null: the projectors were off */
+    static revert(outputId: string): ProjectionConfig | null {
+        const waiting = this.unconfirmed.get(outputId)
+        const before = waiting ? waiting.before : this.configs.get(outputId) || null
+        this.confirm(outputId)
+
+        if (before) this.apply(outputId, before)
+        else this.hide(outputId)
+        return before
     }
 
     /** a window without its display closes, before the system drops it over the operator's controls */
@@ -97,16 +120,12 @@ export class ProjectionWindows {
     }
 
     static hide(outputId: string) {
+        this.confirm(outputId) // nothing to go back to
         if (!this.configs.delete(outputId)) return
 
         this.windowsOf(outputId).forEach((a) => this.close(a))
         OutputPresenter.resetWorker()
         this.updateRenderRate(outputId)
-    }
-
-    /** the output is going away */
-    static remove(outputId: string) {
-        this.hide(outputId)
     }
 
     /** on, even while no window is ready yet */
@@ -116,6 +135,10 @@ export class ProjectionWindows {
 
     static hasWindows(outputId: string): boolean {
         return this.windowsOf(outputId).length > 0
+    }
+
+    static displaysInUse(outputId: string): DisplaysInUse {
+        return Object.fromEntries(this.windowsOf(outputId).map((a) => [a.projectorId, a.place.displayId]))
     }
 
     static getWindow(targetId: string): BrowserWindow | null {
@@ -161,6 +184,30 @@ export class ProjectionWindows {
     }
 
     /// WINDOWS ///
+
+    // opens, closes or moves only the windows whose display changed; the others just get the new settings
+    private static apply(outputId: string, config: ProjectionConfig) {
+        this.configs.set(outputId, config)
+
+        const operatorDisplayId = this.operatorDisplayId()
+        config.projectors.forEach((projector, i) => {
+            const current = this.windows.get(projectorTargetId(outputId, projector.id))
+            const place = this.placeOf(config, projector, i)
+            // going back to a display must not cover the operator's controls, if they are there now
+            const coversOperator = place?.displayId === operatorDisplayId && current?.place.displayId !== operatorDisplayId
+
+            if (!place || coversOperator) {
+                if (current) this.close(current)
+            } else if (current) this.move(current, place)
+            else this.open(outputId, projector.id, place)
+        })
+
+        for (const projector of this.windowsOf(outputId)) {
+            if (!config.projectors.some((a) => a.id === projector.projectorId)) this.close(projector)
+            else if (projector.ready) this.sendConfig(projector)
+        }
+        this.updateRenderRate(outputId)
+    }
 
     private static open(outputId: string, projectorId: string, place: Place) {
         const options: BrowserWindowConstructorOptions = { ...outputOptions, ...place.bounds, transparent: false, focusable: false, movable: false }
@@ -254,6 +301,12 @@ export class ProjectionWindows {
     }
 
     /// HELPERS ///
+
+    private static operatorDisplayId(): string {
+        const mainWindow = getMainWindow()
+        const display = mainWindow ? screen.getDisplayMatching(mainWindow.getBounds()) : screen.getPrimaryDisplay()
+        return display.id.toString()
+    }
 
     // null: its display is not connected
     private static placeOf(config: ProjectionConfig, projector: ProjectorConfig, index: number): Place | null {

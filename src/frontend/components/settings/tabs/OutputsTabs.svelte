@@ -12,6 +12,7 @@
     import Icon from "../../helpers/Icon.svelte"
     import { clone, keysToID, sortByName, sortObject } from "../../helpers/array"
     import { addOutput, checkFFmpeg, enableStageOutput, refreshOut } from "../../helpers/output"
+    import { createPanoramicOutput } from "../../helpers/projection"
     import Tabs from "../../input/Tabs.svelte"
     import HiddenInput from "../../inputs/HiddenInput.svelte"
 
@@ -108,7 +109,10 @@
 
         // output type (local/network)
         let setup = { localType: "window", networkType: "" }
-        if (!skipPopup) setup = (await waitForPopupData("choose_output_type")) || setup
+        if (!skipPopup) {
+            popupData.set({ allowPanoramic: type !== "stage" })
+            setup = (await waitForPopupData("choose_output_type")) || setup
+        }
         const { localType, networkType } = setup
 
         // FFmpeg check for RTMP
@@ -126,13 +130,15 @@
                 else if (networkType === "omt") name = "OMT"
                 else if (networkType === "webrtc") name = "WebRTC"
                 else if (networkType === "rtmp") name = "RTMP"
-            }
+            } else if (localType === "panoramic") name = translateText("projection.panoramic")
 
             outputId = addOutput(false, styleId, false, name)
         }
 
         // apply settings
         if (!skipPopup) {
+            const panoramic = localType === "panoramic" ? createPanoramicOutput(styleId) : null
+
             outputs.update((a: any) => {
                 const out = a[outputId]
                 if (!out) return a
@@ -142,6 +148,7 @@
                     if (!localType && (networkType === "ndi" || networkType === "omt")) out.transparent = true
                 }
 
+                if (panoramic) Object.assign(out, panoramic)
                 if (localType === "blackmagic") out.blackmagic = true
                 if (networkType === "ndi") out.ndi = true
                 else if (networkType === "omt") out.omt = true
@@ -177,6 +184,7 @@
 
     <div class="right-icons">
         {#if !tab.invisible}<Icon id="hdmi" size={0.6} white title={translateText("settings.window")} />{/if}
+        {#if tab.projection?.enabled}<Icon id="grid" size={0.6} white title={translateText("projection.panoramic")} />{/if}
         {#if tab.blackmagic}<Icon id="blackmagic" size={0.6} white title="Blackmagic Design" />{/if}
         {#if tab.ndi}<Icon id="ndi" size={0.6} white title="NDI" />{/if}
         {#if tab.omt}<Icon id="omt" size={0.6} white title="OMT" />{/if}

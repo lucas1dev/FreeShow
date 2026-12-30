@@ -123,6 +123,34 @@ test("a panoramic output is drawn by two projectors", async () => {
     })
 })
 
+test("a panoramic output is created and turned on from the settings", async () => {
+    test.setTimeout(120_000)
+    app = await App.launch([{ id: "main", name: "Main", width: 1920, height: 1080, fps: 30, style: "halves", fields: { omt: false, invisible: false } }], styles, { FS_PROJECTION_WINDOWED: "1" })
+    const main = await mainPage()
+    const popup = main.locator(".popup")
+    const button = (text: string) => main.getByRole("button", { name: text })
+
+    await main.locator('button[data-title^="Settings"]').click()
+    await button("Outputs").first().click()
+    await button("New output").click()
+    await popup.getByText("Halves").click()
+    await popup.getByText("Panoramic").click()
+    await popup.getByText("Confirm").click()
+    await expect(main.getByText("Virtual screen: 3552 × 1080 px")).toBeVisible()
+    await waitFor("the output", 20_000, async () => !!(await offscreenWindow()))
+    const windowsWhenOff = await windowCount()
+
+    await button("Turn on projectors").click()
+    await expect(popup).toContainText("Did the image appear?")
+    await waitFor("the picture on both projectors", 20_000, () => projectorsShow([[[100, 540], RED]], [[[1800, 540], GREEN]]))
+    await popup.getByText("Keep").click()
+    await expect(popup).toHaveCount(0)
+
+    await button("Turn off projectors").click()
+    await expect(button("Turn on projectors")).toBeVisible()
+    await waitFor("the projector windows to close", 5_000, async () => (await windowCount()) === windowsWhenOff)
+})
+
 async function mainPage(): Promise<Page> {
     let page: Page | undefined
     await waitFor("the main window", 30_000, async () => {

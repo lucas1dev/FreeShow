@@ -1,6 +1,6 @@
 <script lang="ts">
     import SmartSettings from "../../ai/components/settings/SmartSettings.svelte"
-    import { dictionary, settingsTab } from "../../stores"
+    import { currentOutputSettings, dictionary, outputs, settingsTab } from "../../stores"
     import { translateText } from "../../utils/language"
     import Icon from "../helpers/Icon.svelte"
     import MaterialButton from "../inputs/MaterialButton.svelte"
@@ -44,9 +44,12 @@
 
     let showGlobalOutputOptions = false
     let showGlobalAudioOptions = false
+
+    // its preview needs the width
+    $: isPanoramicOutput = tabId === "display_settings" && !showGlobalOutputOptions && !!$outputs[$currentOutputSettings || ""]?.projection?.enabled
 </script>
 
-<main>
+<main style={isPanoramicOutput ? "--padding: 30px;" : ""}>
     <div class="title" style={scrolled ? "box-shadow: 2px 2px 4px 5px rgb(0 0 0 / 0.1);" : ""}>
         <h2>{translateText(`settings.${tabId}`, $dictionary)}</h2>
 

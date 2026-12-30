@@ -11,6 +11,8 @@
         { id: "window", name: translateText("settings.window"), icon: "hdmi", tip: "HDMI, DisplayPort" },
         { id: "blackmagic", name: "Blackmagic Design", icon: "blackmagic", tip: "DeckLink, UltraStudio" }
     ]
+    // not for a stage layout
+    if ($popupData.allowPanoramic) localTypes.splice(1, 0, { id: "panoramic", name: translateText("projection.panoramic"), icon: "grid", tip: translateText("projection.panoramic_tip") })
 
     const networkTypes = [
         { id: "ndi", name: "NDI®", icon: "ndi", tip: "IP, OBS" },

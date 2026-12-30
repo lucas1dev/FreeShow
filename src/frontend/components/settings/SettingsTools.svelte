@@ -2,9 +2,10 @@
     import { Main } from "../../../types/IPC/Main"
     import type { Popups } from "../../../types/Main"
     import { sendMain } from "../../IPC/main"
-    import { activePopup, ai, dataPath, outputs, popupData, settingsTab } from "../../stores"
+    import { activePopup, ai, currentOutputSettings, dataPath, outputs, popupData, settingsTab } from "../../stores"
     import T from "../helpers/T.svelte"
     import MaterialButton from "../inputs/MaterialButton.svelte"
+    import ProjectionPanel from "./projection/ProjectionPanel.svelte"
 
     $: openedTab = $settingsTab
 
@@ -48,6 +49,10 @@
         </MaterialButton>
     </div>
 {:else if openedTab === "display_settings"}
+    {#if $currentOutputSettings && $outputs[$currentOutputSettings]?.projection?.enabled}
+        <ProjectionPanel outputId={$currentOutputSettings} />
+    {/if}
+
     <div class="bottom">
         {#if Object.values($outputs).filter((o) => !o.invisible).length > 1}
             <MaterialButton variant="outlined" icon="screen" on:click={() => open("output_selector")} small>

@@ -2,6 +2,7 @@ import type { Rectangle } from "electron"
 import { toApp } from ".."
 import { OUTPUT } from "../../types/Channels"
 import type { Output } from "../../types/Output"
+import type { ProjectionConfig } from "../../types/Projection"
 import type { Message } from "../../types/Socket"
 import { CaptureHelper } from "../capture/CaptureHelper"
 import { OutputBounds } from "./helpers/OutputBounds"
@@ -45,6 +46,13 @@ export class OutputHelper {
 
             IDENTIFY_SCREENS: (data: { bounds: Rectangle }[]) => OutputHelper.Identify.identifyScreens(data),
             // PREVIEW_BOUNDS: (data) => OutputHelper.Bounds.setPreviewBounds(data),
+
+            // from the panoramic output settings; the on/off button uses TOGGLE_OUTPUTS and asks nothing
+            PROJECTION_START: (data: { id: string; config: ProjectionConfig }) => OutputHelper.Visibility.tryProjection(data),
+            PROJECTION_CONFIRM: (data: { id: string }) => ProjectionWindows.confirm(data.id),
+            PROJECTION_REVERT: (data: { id: string }) => {
+                if (ProjectionWindows.isUnconfirmed(data.id)) OutputHelper.Visibility.revertProjection(data.id)
+            },
 
             FOCUS: (data: { id: string }) => OutputHelper.Lifecycle.focusOutput(data.id),
             // sent ahead of the change they reflect

@@ -36,9 +36,18 @@ export interface ProjectionConfig {
 export type DisplayInfo = { id: string; label: string; bounds: Rect; scaleFactor: number; frequency: number } // bounds in points, as in Electron
 export type ProjectionIssue = { code: "no_display" | "missing_display" | "duplicate_display" | "operator_display" | "no_overlap" | "triple_overlap" | "mixed_refresh"; projectorId: string }
 
-const MIN_PROJECTORS = 2
-const MIN_SEAM = 8
-const MIN_REGION = 100
+/** what the main process knows about the displays; `windowed`: the projectors are simulated by windows */
+export type ProjectionEnvironment = { displays: DisplayInfo[]; operatorDisplayId: string; windowed: boolean }
+/** the display each projector that is on uses, by projector id; null when it is simulated by a window */
+export type DisplaysInUse = { [projectorId: string]: string | null }
+
+export const MIN_PROJECTORS = 2
+export const MAX_PROJECTORS = 4 // wider canvases were never measured
+export const MAX_CANVAS = 16384 // px, the largest texture graphics cards commonly accept
+export const MIN_SEAM = 8
+export const MIN_REGION = 100
+/** time to confirm that the picture appeared */
+export const PROJECTION_CONFIRM_MS = 15000
 
 export function createProjection(count = 2, output: Size = { width: 1920, height: 1080 }, overlap = 288): ProjectionConfig {
     const empty: ProjectionConfig = {
@@ -179,6 +188,35 @@ export function blockingIssues(issues: ProjectionIssue[]): ProjectionIssue[] {
     return issues.filter((a) => a.code !== "mixed_refresh")
 }
 
+/** validateProjection for the displays of this computer; a simulated projector needs none */
+export function projectionIssues(config: ProjectionConfig, { displays, operatorDisplayId, windowed }: ProjectionEnvironment): ProjectionIssue[] {
+    const issues = validateProjection(config, displays, operatorDisplayId)
+    return windowed ? issues.filter((a) => a.code !== "no_display") : issues
+}
+
+/** false: projectors that are on ignore these settings and keep the last valid ones */
+export function canChangeWhileOn(config: ProjectionConfig, issues: ProjectionIssue[], inUse: DisplaysInUse): boolean {
+    return blockingIssues(issues).every(({ code, projectorId }) => {
+        // the others can go on without it
+        if (code === "no_display") return true
+        // the operator may have moved the main window to the display of a projector
+        if (code === "operator_display") return inUse[projectorId] === config.projectors.find((a) => a.id === projectorId)?.screen?.id
+        return false
+    })
+}
+
+/** whether every projector is where the automatic layout puts it */
+export function isAutoLayout(config: ProjectionConfig): boolean {
+    const { start, size } = axis(config)
+    const auto = applyLayout(config, {}).projectors
+    return config.projectors.every(({ region }, i) => region[start] === auto[i].region[start] && region[size] === auto[i].region[size])
+}
+
+/** FreeShow enlarges the text with the width of the canvas; this keeps the size it has at 1920 x 1080 */
+export function fontSizeRatioFor(canvas: Size): number {
+    return Math.round((100 * (1920 * canvas.height)) / (1080 * canvas.width))
+}
+
 export function projectorTargetId(outputId: string, projectorId: string): string {
     return `${outputId}#${projectorId}`
 }
@@ -208,8 +246,8 @@ function createProjector(index: number, output: Size): ProjectorConfig {
     }
 }
 
-// property names along the arrangement axis and across it
-function axis(config: ProjectionConfig) {
+/** property names along the arrangement axis and across it */
+export function axis(config: ProjectionConfig) {
     if (config.arrangement === "column") return { start: "y", size: "height", cross: "x", crossSize: "width" } as const
     return { start: "x", size: "width", cross: "y", crossSize: "height" } as const
 }

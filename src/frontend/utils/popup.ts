@@ -30,6 +30,7 @@ import Color from "../components/main/popups/Color.svelte"
 import ColorGradient from "../components/main/popups/ColorGradient.svelte"
 import Conditions from "../components/main/popups/Conditions.svelte"
 import Confirm from "../components/main/popups/Confirm.svelte"
+import ConfirmProjection from "../components/main/popups/ConfirmProjection.svelte"
 import Connect from "../components/main/popups/Connect.svelte"
 import CreateCollection from "../components/main/popups/CreateCollection.svelte"
 import CreatePlayer from "../components/main/popups/CreatePlayer.svelte"
@@ -151,6 +152,7 @@ export const popups: { [key in Popups]: ComponentType } = {
     choose_style: ChooseStyle,
     change_output_values: ChangeOutputValues,
     output_selector: OutputSelector,
+    confirm_projection: ConfirmProjection,
     set_time: SetTime,
     assign_shortcut: SlideShortcut,
     dynamic_values: DynamicValues,

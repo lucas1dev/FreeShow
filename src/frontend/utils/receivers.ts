@@ -1,5 +1,7 @@
 import { get } from "svelte/store"
 import { CLOUD, CONTROLLER, NDI, OMT, OUTPUT, OUTPUT_STREAM, REMOTE, STAGE } from "../../types/Channels"
+import type { OutputState } from "../../types/Output"
+import type { ProjectionConfig, ProjectionEnvironment } from "../../types/Projection"
 import type { ClientMessage } from "../../types/Socket"
 import { AudioMicrophone } from "../audio/audioMicrophone"
 import { MIN_DB } from "../audio/dBUtils"
@@ -7,6 +9,7 @@ import { runAction } from "../components/actions/actions"
 import { getDynamicValue } from "../components/edit/scripts/itemHelpers"
 import { clone } from "../components/helpers/array"
 import { isDisplayOutput } from "../components/helpers/output"
+import { projectionReverted } from "../components/helpers/projection"
 import { receiveMainGlobal } from "../IPC/main"
 import {
     actions,
@@ -49,6 +52,7 @@ import {
     playingAudioPaths,
     playingVideoState,
     popupData,
+    projectionDisplays,
     projects,
     shows,
     showsCache,
@@ -109,7 +113,9 @@ const receiveOUTPUTasMAIN: any = {
     OUTPUTS: (a: any) => outputs.set(a),
     RESTART: ({ id }) => restartOutputs(id),
     // DISPLAY: (a: any) => outputDisplay.set(a.enabled),
-    OUTPUT_STATE: (newStates: { id: string; active: boolean | "invisible" }[]) => {
+    PROJECTION_DISPLAYS: (a: ProjectionEnvironment) => projectionDisplays.set(a),
+    PROJECTION_REVERTED: (a: { id: string; config: ProjectionConfig | null }) => projectionReverted(a),
+    OUTPUT_STATE: (newStates: OutputState[]) => {
         outputState.update((a) => {
             newStates.forEach((newState) => {
                 const stateIndex = a.findIndex((state) => state.id === newState.id)

@@ -16,6 +16,7 @@ import type { AIProviderId, AiSetupOptions, EngineStatus } from "../ai/Ai"
 import type { SttEngineOptions } from "../ai/AiSettings"
 import type { ErrorLog, FileFolder, LessonsData, LyricSearchResult, MainFilePaths, Media, MediaCodecInfo, OS, SpotifyState, Subtitle } from "../Main"
 import type { Output } from "../Output"
+import type { ProjectionEnvironment } from "../Projection"
 import type { Folders, Projects } from "../Projects"
 import type { Dictionary, Resolution, Themes } from "../Settings"
 import type { Overlays, Show, Shows, Templates, TrimmedShows } from "../Show"
@@ -94,6 +95,7 @@ export enum Main {
     GET_SCREENS = "GET_SCREENS",
     GET_WINDOWS = "GET_WINDOWS",
     GET_DISPLAYS = "GET_DISPLAYS",
+    PROJECTION_DISPLAYS = "PROJECTION_DISPLAYS",
     GET_GRAPHICS_DEVICES = "GET_GRAPHICS_DEVICES",
     GET_PERFORMANCE_METRICS = "GET_PERFORMANCE_METRICS",
     OUTPUT = "OUTPUT",
@@ -370,6 +372,7 @@ export interface MainReturnPayloads {
     [Main.SHOW]: { id: string; error?: string; content?: [string, Show] }
     ///
     [Main.GET_DISPLAYS]: Display[]
+    [Main.PROJECTION_DISPLAYS]: ProjectionEnvironment
     [Main.GET_PATHS]: MainFilePaths
     [Main.DATA_PATH]: string
     [Main.GET_STORE_VALUE]: any

@@ -69,6 +69,7 @@ export class OutputLifecycle {
     private static displaysChanged() {
         // first, so nothing that fails below can leave a projector over the operator's controls
         ProjectionWindows.syncDisplays()
+        ProjectionWindows.sendEnvironment()
         this.restoreAllOutputBounds()
     }
 
@@ -1570,8 +1571,7 @@ export class OutputLifecycle {
         if (classmates.length && !this.closingAllOutputs) this.fitClass(classmates[0])
 
         // projectors that are on stay on while the output is made again, showing its last frame
-        if (reopen) OutputVisibility.updateProjection(id, reopen)
-        else ProjectionWindows.remove(id)
+        OutputVisibility.updateProjection(id, reopen)
         OutputPresenter.stop(id)
         MediaLayers.removeOutput(id)
         CaptureHelper.Lifecycle.stopCapture(id)

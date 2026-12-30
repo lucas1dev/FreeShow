@@ -455,6 +455,7 @@ export type Popups =
     | "choose_style"
     | "change_output_values"
     | "output_selector"
+    | "confirm_projection"
     | "set_time"
     | "assign_shortcut"
     | "dynamic_values"

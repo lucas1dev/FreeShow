@@ -22,7 +22,8 @@ import type { ActiveStage, StageLayouts } from "../types/Stage"
 import type { BibleCategories, Categories, DrawerTabs, EditMode, PlayerVideos, SettingsTabs, TopViews } from "../types/Tabs"
 import type { AiSuggestion } from "./../types/ai/Ai"
 import type { AiSettings } from "./../types/ai/AiSettings"
-import type { Outputs, RtmpStatus, StreamStats, SyncedOutputs } from "./../types/Output"
+import type { Outputs, OutputState, RtmpStatus, StreamStats, SyncedOutputs } from "./../types/Output"
+import type { ProjectionEnvironment } from "./../types/Projection"
 import type { DrawerTabIds } from "./../types/Tabs"
 import type { AudioData } from "./audio/audioPlayer"
 import type { WebsiteAction } from "./components/helpers/websiteControls"
@@ -139,7 +140,9 @@ export const paintCache: Writable<DrawLine[]> = writable([])
 
 // OUTPUTS
 export const outputDisplay: Writable<boolean> = writable(false)
-export const outputState: Writable<{ id: string; active: boolean | "invisible" }[]> = writable([])
+export const outputState: Writable<OutputState[]> = writable([])
+export const projectionDisplays: Writable<ProjectionEnvironment | null> = writable(null) // null until the settings of a panoramic output ask for them
+export const showProjectionSeams: Writable<boolean> = writable(true) // over the previews in the settings only
 export const currentOutputSettings: Writable<string | null> = writable(null)
 export const slideTimers: Writable<{ [key: string]: SlideTimer }> = writable({})
 export const outputCache: Writable<any> = writable(null)

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { applyLayout, blockingIssues, createProjection, physicalOverlap, projectorTargetId, seamCuts, setRegion, setScreen, setSeam, validateProjection, type DisplayInfo } from "./Projection"
+import { applyLayout, blockingIssues, canChangeWhileOn, createProjection, fontSizeRatioFor, isAutoLayout, physicalOverlap, projectionIssues, projectorTargetId, seamCuts, setRegion, setScreen, setSeam, validateProjection, type DisplayInfo } from "./Projection"
 
 function display(id: string, width = 1920, height = 1080, scaleFactor = 1, frequency = 60): DisplayInfo {
     return { id, label: `Display ${id}`, bounds: { x: 0, y: 0, width, height }, scaleFactor, frequency }
@@ -291,5 +291,63 @@ describe("cópias e ids", () => {
 
     it("monta o id da janela do projetor", () => {
         expect(projectorTargetId("abc", "p1")).toBe("abc#p1")
+    })
+})
+
+describe("projectionIssues", () => {
+    it("com projetores simulados, só não exige tela", () => {
+        const environment = { displays: [display("1"), display("2")], operatorDisplayId: "1", windowed: false }
+        const p = setScreen(createProjection(), "p1", display("1"))
+        expect(projectionIssues(p, environment).map((a) => a.code)).toEqual(["operator_display", "no_display"])
+        expect(projectionIssues(p, { ...environment, windowed: true }).map((a) => a.code)).toEqual(["operator_display"])
+    })
+})
+
+describe("canChangeWhileOn", () => {
+    const displays = [display("1"), display("2"), display("3")]
+    const p = withScreens(["2", "3"], displays)
+    const canChange = (config: typeof p, operatorDisplayId = "1", connected = displays, inUse: { [id: string]: string | null } = { p1: "2", p2: "3" }) => canChangeWhileOn(config, projectionIssues(config, { displays: connected, operatorDisplayId, windowed: false }), inUse)
+
+    it("aceita uma configuração válida, mesmo com um projetor ainda sem tela", () => {
+        expect(canChange(applyLayout(p, { overlap: 200 }))).toBe(true)
+        expect(canChange(applyLayout(p, { count: 3 }))).toBe(true)
+    })
+
+    it("aceita taxas diferentes, que são só um aviso", () => {
+        const mixed = [display("1"), display("2"), display("3", 1920, 1080, 1, 50)]
+        expect(canChange(withScreens(["2", "3"], mixed), "1", mixed)).toBe(true)
+    })
+
+    it("recusa tela repetida, desligada ou emenda sem sobreposição", () => {
+        expect(canChange(setScreen(p, "p2", display("2")))).toBe(false)
+        expect(canChange(p, "1", displays.slice(0, 2))).toBe(false)
+        expect(canChange(setRegion(p, "p2", { start: 3000, size: 1920 }))).toBe(false)
+    })
+
+    it("recusa a tela do operador, menos quando o projetor já está nela", () => {
+        expect(canChange(setScreen(p, "p2", display("1")))).toBe(false)
+        // the operator moved the main window to the display P2 is using
+        expect(canChange(p, "3")).toBe(true)
+        // chosen, but ignored: P2 is still somewhere else
+        expect(canChange(p, "3", displays, { p1: "2", p2: "1" })).toBe(false)
+        expect(canChange(p, "3", displays, {})).toBe(false)
+    })
+})
+
+describe("isAutoLayout", () => {
+    it("compara início e tamanho com o arranjo automático", () => {
+        const p = createProjection()
+        expect(isAutoLayout(p)).toBe(true)
+        expect(isAutoLayout({ ...p, layout: "manual" })).toBe(true)
+        expect(isAutoLayout(setRegion(p, "p2", { start: 1632, size: 1920 }))).toBe(true)
+        expect(isAutoLayout(setRegion(p, "p2", { start: 1700, size: 1920 }))).toBe(false)
+        expect(isAutoLayout(setRegion(p, "p1", { start: 0, size: 2000 }))).toBe(false)
+    })
+})
+
+describe("fontSizeRatioFor", () => {
+    it("mantém a letra do tamanho que teria em 1920 × 1080", () => {
+        expect(fontSizeRatioFor({ width: 3552, height: 1080 })).toBe(54)
+        expect(fontSizeRatioFor({ width: 1920, height: 1080 })).toBe(100)
     })
 })

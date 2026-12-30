@@ -2,7 +2,7 @@ import type { BrowserWindow, Rectangle } from "electron"
 import { screen } from "electron"
 import { isMac, mainWindow, toApp } from "../.."
 import { MAIN, OUTPUT } from "../../../types/Channels"
-import type { Output } from "../../../types/Output"
+import type { Output, OutputState } from "../../../types/Output"
 import type { ProjectionConfig } from "../../../types/Projection"
 import { OutputHelper } from "../OutputHelper"
 import { setOutputAlwaysOnTop } from "./OutputAlwaysOnTop"
@@ -11,7 +11,7 @@ import { ProjectionWindows } from "./ProjectionWindows"
 
 export class OutputVisibility {
     static async toggleOutputs(data: { outputs: (Output & { id: string })[]; state: boolean; force?: boolean; autoStartup?: boolean; autoPosition?: boolean }) {
-        const newStates: { id: string; active: boolean | "invisible" }[] = []
+        const newStates: OutputState[] = []
 
         // list order decides stacking; offscreen outputs are created first (awaited) so displayed ones can join their render
         const rendersOffscreen = (o: Output) => !!(o.ndi || o.omt || o.webrtc || o.rtmp || o.blackmagic || o.invisible)
@@ -26,7 +26,7 @@ export class OutputVisibility {
         data.outputs.forEach((output) => {
             const autoPosition = output.boundsLocked ? false : data.autoPosition
             const newState = OutputVisibility.toggleOutput(output, data.state, data.autoStartup, autoPosition, data.force)
-            newStates.push({ id: output.id, active: newState })
+            newStates.push(this.stateOf(output.id, newState))
         })
 
         toApp(OUTPUT, { channel: "OUTPUT_STATE", data: newStates })
@@ -93,12 +93,37 @@ export class OutputVisibility {
     }
 
     /** a projection that is on takes its new settings, or turns off without them; the on/off button follows */
-    static updateProjection(id: string, output: { invisible?: boolean; projection?: ProjectionConfig }) {
+    static updateProjection(id: string, output: { invisible?: boolean; projection?: ProjectionConfig } | null) {
         if (!ProjectionWindows.isActive(id)) return
 
-        if (output.invisible && output.projection?.enabled) ProjectionWindows.update(id, output.projection)
+        if (output?.invisible && output.projection?.enabled) ProjectionWindows.update(id, output.projection)
         else ProjectionWindows.hide(id)
-        toApp(OUTPUT, { channel: "OUTPUT_STATE", data: [{ id, active: ProjectionWindows.hasWindows(id) }] })
+        this.sendProjectionState(id)
+    }
+
+    /** from the settings: the projectors go back to how they were unless the operator confirms the picture */
+    static tryProjection({ id, config }: { id: string; config: ProjectionConfig }) {
+        if (OutputHelper.getOutput(id) && ProjectionWindows.tryOut(id, config, () => this.revertProjection(id))) {
+            this.sendProjectionState(id)
+            return
+        }
+
+        this.revertProjection(id)
+        toApp(MAIN, { channel: "ALERT", data: "projection.error_displays" })
+    }
+
+    static revertProjection(id: string) {
+        const config = ProjectionWindows.revert(id)
+        toApp(OUTPUT, { channel: "PROJECTION_REVERTED", data: { id, config } })
+        this.sendProjectionState(id)
+    }
+
+    private static sendProjectionState(id: string) {
+        toApp(OUTPUT, { channel: "OUTPUT_STATE", data: [this.stateOf(id, ProjectionWindows.hasWindows(id))] })
+    }
+
+    private static stateOf(id: string, active: OutputState["active"]): OutputState {
+        return ProjectionWindows.isActive(id) ? { id, active, displays: ProjectionWindows.displaysInUse(id) } : { id, active }
     }
 
     static resolveOutputBounds(output: Partial<Output> & { bounds: Rectangle; boundsLocked?: boolean; screen?: string | null }, autoPosition = false): Rectangle {

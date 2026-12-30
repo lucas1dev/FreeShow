@@ -23,6 +23,7 @@
     import MaterialPopupButton from "../../inputs/MaterialPopupButton.svelte"
     import MaterialTextInput from "../../inputs/MaterialTextInput.svelte"
     import MaterialToggleSwitch from "../../inputs/MaterialToggleSwitch.svelte"
+    import ProjectionSettings from "../projection/ProjectionSettings.svelte"
 
     let outputsList: Output[] = []
     $: outputsList = sortObject(sortByName(keysToID($outputs)), "stageOutput")
@@ -362,6 +363,9 @@
         return device.data?.supportsInternalKeying || device.data?.supportsExternalKeying || false
     }
 
+    // its canvas sets the size
+    $: isPanoramic = !!currentOutput?.projection?.enabled
+
     $: isCropped = currentOutput?.cropping && (currentOutput.cropping.left || 0) + (currentOutput.cropping.right || 0) + (currentOutput.cropping.top || 0) + (currentOutput.cropping.bottom || 0) > 0
     $: outputLabel = (currentOutput?.blackmagicData?.displayMode || `${currentOutput?.bounds?.width || 1920}x${currentOutput?.bounds?.height || 1080}`) + (isCropped ? ` - settings.cropped` : "")
 </script>
@@ -385,6 +389,10 @@
             <MaterialButton title="titlebar.edit" icon="edit" on:click={editStyle} />
         {/if}
     </InputRow>
+{/if}
+
+{#if isPanoramic && currentOutput?.id}
+    <ProjectionSettings outputId={currentOutput.id} />
 {/if}
 
 <!-- WIP toggle fullscreen (Mac) ?? Only working one time for some reason -->
@@ -434,7 +442,7 @@
     <Title label="NDI®" icon="ndi" />
 
     <InputRow>
-        {#if currentOutput.invisible && !currentOutput.blackmagic}
+        {#if currentOutput.invisible && !currentOutput.blackmagic && !isPanoramic}
             <MaterialPopupButton label="edit.size" value={outputLabel} name={outputLabel} icon="resize" popupId="change_output_values" />
         {/if}
         <MaterialDropdown label="settings.frame_rate" value={currentOutput.ndiData?.framerate || "30"} defaultValue="30" options={framerates} on:change={(e) => updateNdiData(e.detail, "framerate")} />
@@ -460,7 +468,7 @@
     <Title label="OMT" icon="omt" />
 
     <InputRow>
-        {#if currentOutput.invisible && !currentOutput.blackmagic}
+        {#if currentOutput.invisible && !currentOutput.blackmagic && !isPanoramic}
             <MaterialPopupButton label="edit.size" value={outputLabel} name={outputLabel} icon="resize" popupId="change_output_values" />
         {/if}
         <MaterialDropdown label="settings.frame_rate" value={currentOutput.omtData?.framerate || "30"} defaultValue="30" options={framerates} on:change={(e) => updateOmtData(e.detail, "framerate")} />
@@ -477,7 +485,7 @@
 {#if currentOutput?.webrtc}
     <Title label="WebRTC" icon="broadcast" />
 
-    {#if currentOutput.invisible && !currentOutput.blackmagic}
+    {#if currentOutput.invisible && !currentOutput.blackmagic && !isPanoramic}
         <MaterialPopupButton label="edit.size" value={outputLabel} name={outputLabel} icon="resize" popupId="change_output_values" />
     {/if}
     <InputRow>
@@ -500,7 +508,7 @@
 {#if currentOutput?.rtmp}
     <Title label="RTMP" icon="broadcast" />
 
-    {#if currentOutput.invisible && !currentOutput.blackmagic}
+    {#if currentOutput.invisible && !currentOutput.blackmagic && !isPanoramic}
         <MaterialPopupButton label="edit.size" value={outputLabel} name={outputLabel} icon="resize" popupId="change_output_values" />
     {/if}
     <InputRow>

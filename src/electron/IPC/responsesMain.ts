@@ -29,6 +29,7 @@ import { save } from "../data/save"
 import { _store, appDataPath, config, createStores, getStore, getStoreValue, setStoreValue } from "../data/store"
 import { captureSlide, doesMediaExist, getThumbnail, getThumbnailFolderPath, pdfToImage, saveImage } from "../data/thumbnails"
 import { OutputHelper } from "../output/OutputHelper"
+import { ProjectionWindows } from "../output/helpers/ProjectionWindows"
 import { pptToPdf } from "../output/ppt/pptToPdf"
 import { setWebsiteCapture } from "../output/websiteCapture"
 import { detectEncoders, setRtmpEncoderSetting } from "../streaming/encoderDetection"
@@ -127,6 +128,7 @@ export const mainResponses: MainResponses = {
     [Main.GET_SCREENS]: () => getScreens(),
     [Main.GET_WINDOWS]: () => getScreens("window"),
     [Main.GET_DISPLAYS]: () => screen.getAllDisplays(),
+    [Main.PROJECTION_DISPLAYS]: () => ProjectionWindows.followEnvironment(),
     [Main.GET_GRAPHICS_DEVICES]: async () => await listGraphicsDevices(),
     [Main.GET_PERFORMANCE_METRICS]: () => getPerformanceMetrics(),
     [Main.OUTPUT]: (_, e) => (e.sender.id === getMainWindow()?.webContents.id ? "false" : "true"),
