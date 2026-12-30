@@ -122,7 +122,7 @@ export type ProjectionMesh = { cols: number; rows: number; offsets: Point[]; smo
 export interface ProjectorConfig {
     id: string // "p1", "p2"...
     name: string
-    screen: { id: string; label: string; width: number; height: number } | null
+    screen: { id: string; label: string; width: number; height: number } | null // width e height em px físicos
     output: Size
     region: Rect // px na tela virtual; pode passar da borda, e a sobra fica preta
     corners: Corners
@@ -143,7 +143,7 @@ export interface ProjectionConfig {
     onLost: "keep" | "fit"
     projectors: ProjectorConfig[]
 }
-export type DisplayInfo = { id: string; label: string; bounds: Rect; frequency: number }
+export type DisplayInfo = { id: string; label: string; bounds: Rect; scaleFactor: number; frequency: number } // bounds em pontos, como no Electron
 export type ProjectionIssue = { code: "no_display" | "missing_display" | "duplicate_display" | "operator_display" | "no_overlap" | "triple_overlap" | "mixed_refresh"; projectorId: string }
 
 export function createProjection(count?: number, output?: Size, overlap?: number): ProjectionConfig
@@ -152,7 +152,9 @@ export function setRegion(config: ProjectionConfig, projectorId: string, region:
 export function setSeam(config: ProjectionConfig, index: number, seam: Seam): ProjectionConfig
 export function physicalOverlap(config: ProjectionConfig, index: number): Seam
 export function seamCuts(config: ProjectionConfig, index: number): { before: number; after: number } // px apagados no fim do projetor i e no começo do i + 1
+export function setScreen(config: ProjectionConfig, projectorId: string, display: DisplayInfo | null): ProjectionConfig
 export function validateProjection(config: ProjectionConfig, displays: DisplayInfo[], operatorDisplayId: string): ProjectionIssue[]
+export function blockingIssues(issues: ProjectionIssue[]): ProjectionIssue[] // todos, menos mixed_refresh, que é só aviso
 export function projectorTargetId(outputId: string, projectorId: string): string
 ```
 
@@ -206,6 +208,15 @@ it("avisa quando as taxas diferem", () => {
 it("recusa a tela do operador, tela repetida e tela ausente", () => {
     // displays: "1" (operador), "2". P1 em "1", P2 em "9" → operator_display, missing_display
     // P1 e P2 em "2" → duplicate_display no P2
+    // screen: null → no_display
+})
+it("escolher a tela ajusta a saída ao tamanho físico dela", () => {
+    // tela de 960 × 540 pontos com scaleFactor 2 → screen e output em 1920 × 1080, layout e emendas intocados
+    // tela de 1280 × 800 no P2, modo auto → output 1280 × 800, region 1920 × 1200, canvas continua 3552 × 1080
+    // null → screen null, output mantido
+})
+it("não muda o objeto recebido", () => {
+    // applyLayout, setRegion, setSeam e setScreen devolvem uma cópia
 })
 ```
 
@@ -215,16 +226,21 @@ it("recusa a tela do operador, tela repetida e tela ausente", () => {
   - `region.y = Math.floor((canvas.height - region.height) / 2)`. O ajuste fino fica com os cantos da etapa Geometria.
   - O menor início vira 0, e regiões e emendas andam juntas.
   - Uma emenda que ocupava a sobreposição inteira continua ocupando depois de `setRegion`. Uma emenda ajustada à mão é limitada à nova sobreposição. A largura mínima é de 8 px.
-  - `applyLayout` volta ao modo `auto`, com larguras iguais e emendas ocupando a sobreposição inteira.
+  - `applyLayout` volta ao modo `auto`, com larguras iguais e emendas ocupando a sobreposição inteira. No eixo do arranjo, toda região tem o tamanho da saída do primeiro projetor. O mínimo é 2 projetores.
+  - Em coluna, os eixos se invertem: `start` e `size` são verticais, a largura segue a proporção e a tela virtual tem a menor largura.
+  - Medidas calculadas por proporção são arredondadas com `Math.round`.
+  - `createProjection` devolve `enabled: true`, `layout: "auto"`, `curve: "cosine"`, `gamma: 2.2`, `blackLevel: 0`, `onLost: "keep"`. Projetores: ids `p1`, `p2`..., nomes `P1`, `P2`..., `screen: null`, cantos na identidade, `mesh: null`, `brightness: 1`, `gain: [1, 1, 1]`.
+  - `physicalOverlap` sem cruzamento devolve `start >= end`. Nesse caso `setSeam` não muda nada e `seamCuts` devolve zeros.
+  - `mixed_refresh` compara `Math.round(frequency)` com a do primeiro projetor que tem tela.
 - [ ] **Step 4: Rodar e ver passar.** Mesmo comando. Expected: PASS.
 - [ ] **Step 5: Commit** `feat(projection): canvas model and layout`
 
 ### Task 3: Entregar o frame a cada projetor
 
 **Files:**
-- Create: `src/electron/output/helpers/ProjectionWindows.ts`
-- Modify: `src/electron/output/helpers/OutputPresenter.ts` (`isPresenting`, `wire`)
-- Modify: `src/electron/output/helpers/OutputLifecycle.ts:664` (`presentFps`), `:1122-1128` (`presentMembers`), `:1547` (`removeOutput`)
+- Create: `src/electron/output/helpers/ProjectionWindows.ts`, `src/electron/output/helpers/projectionTargets.ts`
+- Modify: `src/electron/output/helpers/OutputPresenter.ts` (`isPresenting`, `wire`, `presentConnected`)
+- Modify: `src/electron/output/helpers/OutputLifecycle.ts:664` (`presentFps`), `:1122-1128` (`presentMembers`), `:1547` (`removeOutput`), `initListeners` (telas)
 - Modify: `src/electron/capture/SenderCapture.ts:35`, `src/electron/capture/senderWorker.ts:1023-1038`
 - Modify: `src/electron/index.ts:248` (`loadWindowContent` aceita `"projector"`)
 - Test: `src/electron/output/helpers/projectionTargets.test.ts`
@@ -237,11 +253,16 @@ it("recusa a tela do operador, tela repetida e tela ausente", () => {
 // projectionTargets.ts, sem importar Electron, para ser testável
 export function presentTargetsFor(outputId: string, activeProjectorIds: string[]): string[] // sem projetores → [outputId]
 export function lowestRefresh(frequencies: number[], fallback: number): number
+export function outputIdOf(targetId: string): string // "abc#p1" → "abc"; "abc" → "abc"
+export function windowedBounds(index: number, count: number, output: Size, workArea: Rect, scaleFactor: number): Rect
 
 // ProjectionWindows.ts
-static show(outputId: string, config: ProjectionConfig): void
+static environment(): { displays: DisplayInfo[]; operatorDisplayId: string; windowed: boolean }
+static issues(config: ProjectionConfig): ProjectionIssue[] // validateProjection com environment(); em modo janela, sem no_display
+static show(outputId: string, config: ProjectionConfig): boolean // false: há problema que impede, nada é aberto
+static syncDisplays(): void // telas mudaram
 static hide(outputId: string): void
-static update(outputId: string, config: ProjectionConfig): void // envia PROJECTION às janelas, sem recriar
+static update(outputId: string, config: ProjectionConfig): void // envia PROJECTION às janelas, sem recriar; abre, fecha ou move só as que mudaram de tela
 static remove(outputId: string): void
 static isActive(outputId: string): boolean
 static getWindow(targetId: string): BrowserWindow | null
@@ -257,13 +278,22 @@ expect(presentTargetsFor("abc", [])).toEqual(["abc"])
 expect(presentTargetsFor("abc", ["p1", "p2"])).toEqual(["abc#p1", "abc#p2"])
 expect(lowestRefresh([60, 144], 60)).toBe(60)
 expect(lowestRefresh([], 60)).toBe(60)
+expect(lowestRefresh([59.94, 60], 60)).toBe(60)
+expect(outputIdOf("abc#p1")).toBe("abc")
+expect(outputIdOf("abc")).toBe("abc")
+// tela Retina de 1710 × 1073 pontos: 960 × 540 pontos por janela, P1 à esquerda e P2 à direita, embaixo
+expect(windowedBounds(0, 2, { width: 1920, height: 1080 }, { x: 0, y: 34, width: 1710, height: 1039 }, 2)).toEqual({ x: 0, y: 533, width: 960, height: 540 })
+expect(windowedBounds(1, 2, { width: 1920, height: 1080 }, { x: 0, y: 34, width: 1710, height: 1039 }, 2)).toEqual({ x: 750, y: 533, width: 960, height: 540 })
 ```
 
 - [ ] **Step 2: Rodar e ver falhar.** Run: `npx vitest run --config config/testing/vitest.config.ts src/electron/output/helpers/projectionTargets.test.ts`
-- [ ] **Step 3: Implementar as duas funções e ver passar.**
+- [ ] **Step 3: Implementar as funções e ver passar.**
 - [ ] **Step 4: Implementar `ProjectionWindows`.** Uma `BrowserWindow` por projetor, com `outputOptions` e os bounds da tela escolhida, movimento bloqueado, `loadWindowContent(window, "projector")`. Mostrar com `OutputVisibility.showWindow`. Estas janelas não entram em `OutputHelper.setOutput`.
-- [ ] **Step 5: Ligar o caminho de frames.** `OutputPresenter.isPresenting(id)` também é verdadeiro quando `ProjectionWindows.isActive(id)`. `wire(targetId)` procura a janela em `ProjectionWindows.getWindow` antes de `OutputHelper`. O worker chama `server.deliver(target, "PRESENT", m, frame, now)` para cada item de `presentTargets?.[m] || [m]`.
-- [ ] **Step 6: Taxa e limpeza.** `presentFps` usa `lowestRefresh` das telas dos projetores. O mesmo valor limita os picos durante transições: hoje eles seguem o monitor mais rápido do computador (`OSR_RENDER_FPS`) e descartam quadros. `removeOutput` chama `ProjectionWindows.remove(id)`.
+  - **Segurança:** `show` recusa quando `blockingIssues(issues(config))` não está vazio. A tela do operador é a que contém a janela principal. A verificação fica no processo principal porque as telas podem ter mudado desde a configuração.
+  - **Tela que some:** `syncDisplays` fecha a janela cuja tela não existe mais, para o macOS não jogá-la sobre os controles, e reposiciona as que mudaram de lugar. Reabrir sozinho é a Tarefa 11. É chamada nos três eventos de tela de `initListeners`.
+  - **Modo janela:** com `FS_PROJECTION_WINDOWED=1`, um projetor com `screen: null` abre em `windowedBounds` na tela principal. Serve para os testes automáticos e para experimentar sem projetor. Sem a variável, nada muda.
+- [ ] **Step 5: Ligar o caminho de frames.** `OutputPresenter.isPresenting(id)` também é verdadeiro quando `ProjectionWindows.isActive(id)`. `wire(targetId)` procura a janela em `ProjectionWindows.getWindow` antes de `OutputHelper`. `presentConnected` traz o id da janela: `requestRepaint` recebe `outputIdOf(targetId)`. Ligar instala o `presentMessageHandler` e conecta as janelas mesmo sem `OutputPresenter.start`; desligar limpa `wanted` e envia `presentReset`. O worker chama `server.deliver(target, "PRESENT", m, frame, now)` para cada item de `presentTargets?.[m] || [m]`.
+- [ ] **Step 6: Taxa e limpeza.** `presentFps` usa `lowestRefresh` das telas dos projetores. Hoje ele usa a tela que mais cruza os bounds da saída, que para uma saída oculta não é a do projetor. `getOsrTargetInterval` e `updateRenderRate` já leem `presentFps`, então o limite dos picos acompanha. Depois de `show` e `hide`, chamar `CaptureHelper.updateRenderRate`. `removeOutput` chama `ProjectionWindows.remove(id)`.
 - [ ] **Step 7: Verificar que nada mudou sem projeção.** Run: `npm run build:electron:dev && npm run test:unit`. Expected: compila e passa.
 - [ ] **Step 8: Commit** `feat(projection): deliver one frame to several projector windows`
 
@@ -271,7 +301,7 @@ expect(lowestRefresh([], 60)).toBe(60)
 
 **Files:**
 - Create: `src/frontend/ProjectorOutput.svelte`, `src/frontend/components/output/projection/ProjectionRenderer.ts`
-- Modify: `src/frontend/App.svelte:78-86`, `src/frontend/utils/startup.ts:48`
+- Modify: `src/frontend/App.svelte:78-86`, `src/frontend/utils/startup.ts:48`, `src/frontend/stores.ts:37` (`currentWindow` aceita `"projector"`), `src/frontend/utils/streamPort.ts` (posse do buffer)
 - Modify: `src/electron/output/helpers/OutputVisibility.ts:44-50`, `src/electron/output/helpers/OutputValues.ts` (chave `projection`)
 - Modify: `src/frontend/components/helpers/output.ts:115-137` (`toggleOutputs`), `src/frontend/components/main/Top.svelte:22`, `src/frontend/utils/receivers.ts:120`
 - Modify: `config/testing/outputs/playwright.config.ts:5` (`testMatch: "*.test.ts"`, hoje só aceita `outputs.test.ts`)
@@ -290,11 +320,11 @@ export class ProjectionRenderer {
 
 - Mensagem `OUTPUT` / `PROJECTION`: `{ projectorId: string; config: ProjectionConfig }`
 
-- [ ] **Step 1: Teste Playwright que falha.** Abrir o app com uma saída `invisible` de 3552 × 1080, `projection.enabled`, dois projetores e um estilo com metade esquerda vermelha e metade direita verde. Aproveitar `App.launch` de `outputs.test.ts`, movendo-o para `config/testing/outputs/app.ts`. Os bounds vêm da mesma tela, para rodar em máquina de um monitor. Capturar as duas janelas: a de P1 é vermelha em x = 100 e a de P2 é verde em x = 1800.
+- [ ] **Step 1: Teste Playwright que falha.** Abrir o app com uma saída `invisible` de 3552 × 1080, `projection.enabled`, dois projetores e um estilo com metade esquerda vermelha e metade direita verde. Aproveitar `App.launch` de `outputs.test.ts`, movendo-o para `config/testing/outputs/app.ts`. `FS_PROJECTION_WINDOWED=1` e `screen: null` nos dois projetores, para rodar em máquina de um monitor. Capturar as duas janelas em pixels físicos: a de P1 é vermelha em x = 100 e a de P2 é verde em x = 1800, na escala de 1920. Desligar e ligar de novo: as janelas somem e voltam com a mesma imagem.
 - [ ] **Step 2: Rodar e ver falhar.** Run: `npm run build && npx playwright test --config config/testing/outputs/playwright.config.ts projection`
 - [ ] **Step 3: Implementar o recorte.** O canvas tem o tamanho físico da tela (`innerWidth × devicePixelRatio`), não o do frame. A região é escalada para o projetor inteiro. O que passa da tela virtual fica preto: com P1 em 2000 × 1125 e y = −46, a linha 10 é preta e a linha 540 mostra o conteúdo.
-- [ ] **Step 4: Apresentar no ritmo da tela.** `src/frontend/components/output/projection/frameQueue.ts` exporta `class FrameQueue<T> { constructor(max: number, onDrop: (frame: T) => void); push(frame: T): void; next(): T | null }`. A página chama `next()` uma vez por `requestAnimationFrame`. Teste em `frameQueue.test.ts`: com `max` 2, três `push` seguidos descartam o mais antigo; `next()` devolve na ordem de chegada; fila vazia devolve `null`. O buffer só volta ao preload depois de desenhado ou descartado.
-- [ ] **Step 5: Ligar e desligar.** Em `toggleOutput`, uma saída com `projection.enabled` chama `ProjectionWindows.show` ou `hide` e devolve o estado real em vez de `"invisible"`. Em `toggleOutputs`, `Top.svelte` e `OUTPUT_STATE` (`receivers.ts`), o filtro de saídas visíveis passa a incluir as que têm `projection.enabled`. Sem isso o botão de ligar inverte o estado.
+- [ ] **Step 4: Apresentar no ritmo da tela.** `src/frontend/components/output/projection/frameQueue.ts` exporta `class FrameQueue<T> { constructor(max: number, onDrop: (frame: T) => void); push(frame: T): void; next(): T | null }`. A página chama `next()` uma vez por `requestAnimationFrame`. Teste em `frameQueue.test.ts`: com `max` 2, três `push` seguidos descartam o mais antigo; `next()` devolve na ordem de chegada; fila vazia devolve `null`. O buffer só volta ao preload depois de desenhado ou descartado. Hoje `streamPort.ts` o transfere de volta logo após o despacho, o que esvaziaria a fila. `StreamFrameData` ganha `hold?: () => () => void`: quem chama `hold()` adia a devolução e recebe a função que a faz. Quem não chama continua como hoje. Vale também para o WebSocket.
+- [ ] **Step 5: Ligar e desligar.** Em `toggleOutput`, uma saída com `projection.enabled` chama `ProjectionWindows.show` ou `hide` e devolve o resultado (`true` ou `false`) em vez de `"invisible"`. Se `show` recusar e não for `autoStartup`, mostrar o alerta `projection.error_displays`. Em `toggleOutputs`, `Top.svelte` e `OUTPUT_STATE` (`receivers.ts`), o filtro de saídas visíveis passa a incluir as que têm `projection.enabled`. Sem isso o botão de ligar inverte o estado.
 - [ ] **Step 6: Rodar e ver passar.** Mesmo comando do Step 2.
 - [ ] **Step 7: Commit** `feat(projection): projector windows`
 
@@ -304,18 +334,21 @@ export class ProjectionRenderer {
 - Modify: `src/frontend/components/main/popups/OutputSetup.svelte:10-13`, `src/frontend/components/settings/tabs/OutputsTabs.svelte:89-150`, `src/frontend/components/settings/tabs/Outputs.svelte`
 - Create: `src/frontend/components/settings/projection/ProjectionSettings.svelte`, `ProjectionScreens.svelte`, `ProjectionPanel.svelte`
 - Create: `src/frontend/components/main/popups/ConfirmProjection.svelte`; registrar em `src/frontend/utils/popup.ts`
-- Modify: `src/electron/output/helpers/ProjectionWindows.ts`
+- Modify: `src/electron/output/helpers/ProjectionWindows.ts`, `src/electron/output/OutputHelper.ts` (mensagens), `src/types/IPC/Main.ts` e `src/electron/IPC/responsesMain.ts` (`PROJECTION_DISPLAYS`), `src/frontend/utils/renderSignature.ts:24` (canais novos não mudam a imagem)
 - Test: `src/electron/output/helpers/projectionRevert.test.ts`
 
 **Interfaces:**
 - Produces: `class RevertTimer { constructor(ms: number, onRevert: () => void); start(): void; confirm(): void; remaining(): number }`, em `projectionRevert.ts`
+- `Main.PROJECTION_DISPLAYS` devolve `ProjectionWindows.environment()`. O mesmo dado chega por `OUTPUT` / `PROJECTION_DISPLAYS` quando as telas mudam.
+- `OUTPUT`, da interface para o processo principal: `PROJECTION_START { id, config }`, `PROJECTION_CONFIRM { id }`, `PROJECTION_REVERT { id }`.
+- `OUTPUT`, do processo principal para a interface: `PROJECTION_REVERTED { id, config: ProjectionConfig | null }`. `null`: estava desligada. O estado ligado ou desligado continua em `OUTPUT_STATE`.
 
 - [ ] **Step 1: Teste que falha, com `vi.useFakeTimers()`.** Sem `confirm()`, `onRevert` roda uma vez aos 15 000 ms. Com `confirm()` aos 14 999 ms, nunca roda. Dois `start()` seguidos reiniciam a contagem e não duplicam a chamada.
 - [ ] **Step 2: Implementar e ver passar.** O temporizador vive no processo principal: precisa funcionar mesmo com a tela do operador coberta.
 - [ ] **Step 3: Criar a saída.** "Panorâmica" é a segunda opção de Saída local, com a dica "2 ou mais projetores". Cria a saída com `invisible: true`, `projection: createProjection()`, bounds iguais a `canvas` e um estilo com `outputResolutionAsRatio: true` e `fontSizeRatio` igual a `Math.round(100 * (1920 * canvas.height) / (1080 * canvas.width))`, 54 na referência. Sem isso o FreeShow amplia a letra pela largura e corta a base do texto (visto no CP0). Mudar o tamanho da tela virtual recalcula o valor, a menos que o usuário o tenha alterado.
-- [ ] **Step 4: Montar as etapas e a tela 03.** O conteúdo usa a largura toda, com 30 px de margem. Mudar sobreposição ou arranjo chama `applyLayout` e atualiza `bounds`. Problemas de `validateProjection` aparecem no campo da tela afetada e desabilitam "Ligar projetores".
+- [ ] **Step 4: Montar as etapas e a tela 03.** O conteúdo usa a largura toda, com 30 px de margem. Mudar sobreposição ou arranjo chama `applyLayout` e atualiza `bounds`. Problemas de `validateProjection` aparecem no campo da tela afetada. Os de `blockingIssues` desabilitam "Ligar projetores"; `mixed_refresh` só avisa. Escolher a tela chama `setScreen`. As etapas Geometria, Mesclagem e Verificação aparecem desabilitadas até o CP2 e o CP3.
 - [ ] **Step 5: Tamanho por projetor (tela 03b).** A chave "Ajustar cada projetor" mostra "Início" e "Largura" em cada linha, ligados a `setRegion`. A sobreposição passa a ser só leitura, calculada por `physicalOverlap`. Desligar a chave chama `applyLayout` e pede confirmação se houver ajuste manual.
-- [ ] **Step 6: Ligar com confirmação (tela 09).** "Manter" confirma. "Voltar agora", fechar ou esperar 15 s reverte.
+- [ ] **Step 6: Ligar com confirmação (tela 09).** "Manter" confirma. "Voltar agora", fechar ou esperar 15 s reverte para o que havia antes: a configuração anterior, se estava ligada, ou desligada. Vale para "Ligar projetores" e para trocar a tela de um projetor com a saída ligada. O botão da barra superior liga direto, sem pergunta, porque é usado durante o culto.
 - [ ] **Step 7: Verificar.** Run: `npm run test:unit && npm run test:svelte && npm run test:format`. Expected: PASS.
 - [ ] **Step 8: Commit** `feat(projection): create and place projectors`
 
