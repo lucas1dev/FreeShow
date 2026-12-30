@@ -38,6 +38,7 @@ export type ProjectionIssue = { code: "no_display" | "missing_display" | "duplic
 
 const MIN_PROJECTORS = 2
 const MIN_SEAM = 8
+const MIN_REGION = 100
 
 export function createProjection(count = 2, output: Size = { width: 1920, height: 1080 }, overlap = 288): ProjectionConfig {
     const empty: ProjectionConfig = {
@@ -79,7 +80,7 @@ export function setRegion(config: ProjectionConfig, projectorId: string, region:
     if (!projector) return next
 
     next.layout = "manual"
-    placeAlong(next, projector, region.start, region.size)
+    placeAlong(next, projector, Math.round(region.start), Math.max(MIN_REGION, Math.round(region.size)))
     const shift = fitCanvas(next)
     carrySeams(config, next, shift)
 
@@ -166,7 +167,7 @@ export function validateProjection(config: ProjectionConfig, displays: DisplayIn
             }
         }
 
-        if (i > 0 && !crosses(config, i - 1, i)) add("no_overlap")
+        if (i > 0 && !overlapsInOrder(config, i - 1, i)) add("no_overlap")
         if (config.projectors.slice(0, Math.max(0, i - 1)).some((_, other) => crosses(config, other, i))) add("triple_overlap")
     })
 
@@ -258,7 +259,9 @@ function carrySeams(previous: ProjectionConfig, next: ProjectionConfig, shift = 
 
         // without an overlap there is nothing to fit into: keep the last valid seam
         if (after.start >= after.end) return moved
-        if (seam.start === before.start && seam.end === before.end) return after
+        // a seam coming back from no overlap was never adjusted to this one, so it fills it
+        const wasApart = before.start >= before.end
+        if (wasApart || (seam.start === before.start && seam.end === before.end)) return after
         return limitSeam(moved, after)
     })
 }
@@ -269,6 +272,15 @@ function limitSeam(seam: Seam, overlap: Seam): Seam {
     const end = Math.max(start + minimum, Math.min(seam.end, overlap.end))
 
     return { start, end }
+}
+
+// the seam needs the second projector to start and end after the first: not reversed, not contained
+function overlapsInOrder(config: ProjectionConfig, first: number, second: number): boolean {
+    const { start, size } = axis(config)
+    const a = config.projectors[first].region
+    const b = config.projectors[second].region
+
+    return crosses(config, first, second) && a[start] < b[start] && a[start] + a[size] < b[start] + b[size]
 }
 
 function crosses(config: ProjectionConfig, first: number, second: number): boolean {

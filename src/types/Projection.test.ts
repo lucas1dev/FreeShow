@@ -148,6 +148,24 @@ describe("setRegion", () => {
     })
 })
 
+describe("volta da sobreposição e limites da região", () => {
+    it("sem sobreposição guarda a última emenda, e ao voltar ela ocupa a sobreposição inteira", () => {
+        const apart = setRegion(createProjection(), "p2", { start: 2100, size: 1920 })
+        expect(apart.seams).toEqual([{ start: 1632, end: 1920 }])
+        expect(setRegion(apart, "p1", { start: 0, size: 2500 }).seams).toEqual([{ start: 2100, end: 2500 }])
+    })
+
+    it("arredonda início e tamanho para px inteiros", () => {
+        const p = setRegion(createProjection(), "p2", { start: 1700.4, size: 1839.6 })
+        expect(p.projectors[1].region).toMatchObject({ x: 1700, width: 1840 })
+    })
+
+    it("não deixa a região com menos de 100 px", () => {
+        expect(setRegion(createProjection(), "p2", { start: 1632, size: 0 }).projectors[1].region.width).toBe(100)
+        expect(setRegion(createProjection(), "p2", { start: 1632, size: -500 }).projectors[1].region.width).toBe(100)
+    })
+})
+
 describe("validateProjection", () => {
     const displays = [display("1"), display("2"), display("3"), display("4")]
     const codes = (issues: ReturnType<typeof validateProjection>) => issues.map((a) => [a.code, a.projectorId])
@@ -160,6 +178,16 @@ describe("validateProjection", () => {
         const apart = setRegion(withScreens(["2", "3"], displays), "p2", { start: 2100, size: 1920 })
         expect(codes(validateProjection(apart, displays, "1"))).toEqual([["no_overlap", "p2"]])
         expect(apart.seams).toEqual([{ start: 1632, end: 1920 }])
+    })
+
+    it("acusa projetor à esquerda do anterior", () => {
+        const reversed = setRegion(withScreens(["2", "3"], displays), "p2", { start: -500, size: 1920 })
+        expect(codes(validateProjection(reversed, displays, "1"))).toEqual([["no_overlap", "p2"]])
+    })
+
+    it("acusa projetor contido no anterior", () => {
+        const contained = setRegion(withScreens(["2", "3"], displays), "p2", { start: 100, size: 1000 })
+        expect(codes(validateProjection(contained, displays, "1"))).toEqual([["no_overlap", "p2"]])
     })
 
     it("acusa três projetores no mesmo ponto", () => {
@@ -218,6 +246,16 @@ describe("setScreen", () => {
         expect(p.projectors[1].output).toEqual({ width: 1280, height: 800 })
         expect(p.projectors[1].region).toEqual({ x: 1632, y: -60, width: 1920, height: 1200 })
         expect(p.canvas).toEqual({ width: 3552, height: 1080 })
+    })
+
+    it("no modo manual, mantém início e largura e recalcula a altura", () => {
+        const manual = setRegion(createProjection(), "p2", { start: 1712, size: 1840 })
+        const p = setScreen(manual, "p2", display("3", 1280, 800))
+        expect(p.layout).toBe("manual")
+        expect(p.projectors[1].region).toEqual({ x: 1712, y: -35, width: 1840, height: 1150 })
+        expect(p.projectors[0].region).toEqual({ x: 0, y: 0, width: 1920, height: 1080 })
+        expect(p.canvas).toEqual({ width: 3552, height: 1080 })
+        expect(p.seams).toEqual([{ start: 1712, end: 1920 }])
     })
 
     it("sem tela, mantém o tamanho de saída", () => {
