@@ -756,7 +756,7 @@ function mediaFramesFor(id: string): { frame: MediaFrame; alpha: number }[] {
 // newest capture sent per output
 const newestCapture = new Map<string, { pipe: number; seq: number }>()
 
-async function captureAndSend(id: string, source: any, opts: { pipe?: number; size: { width: number; height: number }; ratio: number; framerate: number; memberFramerates?: { [id: string]: number }; format: number; mainFormat?: number; transparent?: boolean; dstW?: number; dstH?: number; seq?: number; members?: string[]; depth?: number; targets?: { width: number; height: number; format: number }[]; memberTarget?: { [id: string]: number }; memberFormats?: { [id: string]: number }; memberSizes?: { [id: string]: { width: number; height: number } }; cpuTargets?: boolean; rtmpMembers?: { [id: string]: { width: number; height: number } }; bmdMembers?: { [id: string]: { width: number; height: number; format: number; framerate: number } }; webrtcMembers?: { [id: string]: { width: number; height: number } }; presentMembers?: { [id: string]: { width: number; height: number } }; convertCheck?: boolean; stageStream?: { width: number; height: number; quality: number; intervalMs: number } | null; serverStream?: { width: number; height: number; intervalMs: number } | null; thumbStream?: { width: number; height: number; quality: number } | null }) {
+async function captureAndSend(id: string, source: any, opts: { pipe?: number; size: { width: number; height: number }; ratio: number; framerate: number; memberFramerates?: { [id: string]: number }; format: number; mainFormat?: number; transparent?: boolean; dstW?: number; dstH?: number; seq?: number; members?: string[]; depth?: number; targets?: { width: number; height: number; format: number }[]; memberTarget?: { [id: string]: number }; memberFormats?: { [id: string]: number }; memberSizes?: { [id: string]: { width: number; height: number } }; cpuTargets?: boolean; rtmpMembers?: { [id: string]: { width: number; height: number } }; bmdMembers?: { [id: string]: { width: number; height: number; format: number; framerate: number } }; webrtcMembers?: { [id: string]: { width: number; height: number } }; presentMembers?: { [id: string]: { width: number; height: number } }; presentTargets?: { [outputId: string]: string[] }; convertCheck?: boolean; stageStream?: { width: number; height: number; quality: number; intervalMs: number } | null; serverStream?: { width: number; height: number; intervalMs: number } | null; thumbStream?: { width: number; height: number; quality: number } | null }) {
     // seq identifies this capture; slotted keys keep concurrent readbacks in separate pool entries
     const seq = opts.seq ?? 0
     const senderData = SENDERS[id]
@@ -1019,7 +1019,7 @@ async function captureAndSend(id: string, source: any, opts: { pipe?: number; si
                 if (b.pbuf.refs > 0) queued.add(b.pbuf)
             }
         }
-        // the on-screen window of a captured output, served like the WebRTC host window
+        // the on-screen windows of a captured output (one, or one per projector), served like the WebRTC host window
         if (hasPresent) {
             const server = presentFrames()
             const now = Date.now()
@@ -1031,7 +1031,7 @@ async function captureAndSend(id: string, source: any, opts: { pipe?: number; si
                 const bytes = bytesFor(b.width, b.height, 0)
                 const frame: ServedFrame = { xres: b.width, yres: b.height, format: "bgra", data: b.pbuf.buf.length === bytes ? b.pbuf.buf : b.pbuf.buf.subarray(0, bytes) }
                 servedPacer.set(frame, b.pbuf)
-                server.deliver(m, "PRESENT", m, frame, now)
+                for (const target of opts.presentTargets?.[m] || [m]) server.deliver(target, "PRESENT", m, frame, now)
                 if (b.pbuf.refs > 0) queued.add(b.pbuf)
             }
         }

@@ -23,6 +23,7 @@ import { MediaLayers } from "./MediaLayers"
 import { setOutputAlwaysOnTop, useOutputPanel } from "./OutputAlwaysOnTop"
 import { OutputPresenter } from "./OutputPresenter"
 import { OutputVisibility } from "./OutputVisibility"
+import { ProjectionWindows } from "./ProjectionWindows"
 import { RenderGroups } from "./RenderGroups"
 
 // Tracks timing stages for off-main GPU readback and transmission (in ms)
@@ -55,14 +56,19 @@ export class OutputLifecycle {
         this.watchPreviewSubscribers()
 
         screen.on("display-metrics-changed", () => {
-            setTimeout(() => this.restoreAllOutputBounds(), 500)
+            setTimeout(() => this.displaysChanged(), 500)
         })
         screen.on("display-added", () => {
-            setTimeout(() => this.restoreAllOutputBounds(), 1000)
+            setTimeout(() => this.displaysChanged(), 1000)
         })
         screen.on("display-removed", () => {
-            this.restoreAllOutputBounds()
+            this.displaysChanged()
         })
+    }
+
+    private static displaysChanged() {
+        this.restoreAllOutputBounds()
+        ProjectionWindows.syncDisplays()
     }
 
     static restoreAllOutputBounds() {
@@ -663,6 +669,8 @@ export class OutputLifecycle {
     // a presenting window needs frames at its display's refresh rate
     static presentFps(id: string): number {
         if (!OutputPresenter.isPresenting(id)) return 0
+        // drawn on the projectors' displays, not on the one this hidden output sits on
+        if (ProjectionWindows.isActive(id)) return ProjectionWindows.refreshRate(id)
         const bounds = OutputHelper.getOutput(id)?.intendedBounds
         try {
             const display = bounds ? screen.getDisplayMatching(bounds) : screen.getPrimaryDisplay()
@@ -1120,8 +1128,16 @@ export class OutputLifecycle {
             }
             // members whose on-screen window draws this capture instead of rendering the content again
             const presentMembers: { [m: string]: { width: number; height: number } } = {}
+            // panoramic outputs: the projector windows that draw the frame, instead of the output's own window
+            const presentTargets: { [m: string]: string[] } = {}
             for (const m of members) {
                 if (!OutputPresenter.isPresenting(m)) continue
+                if (ProjectionWindows.isActive(m)) {
+                    const projectors = ProjectionWindows.targets(m)
+                    // no projector page is listening yet, and the output's own window is offscreen
+                    if (!projectors.length) continue
+                    presentTargets[m] = projectors
+                }
                 const sz = memberSizes[m] || { width, height }
                 presentMembers[m] = sz
                 if (!targets.some((t) => t.width === sz.width && t.height === sz.height && t.format === 0)) targets.push({ width: sz.width, height: sz.height, format: 0 })
@@ -1162,7 +1178,7 @@ export class OutputLifecycle {
             }
             const cpuTargets = targets.length > 0 && !addon.targetsSupported
             const seq = ++offMainSeq
-            const captureOpts = { pipe, size: { width, height }, ratio, framerate: memberFramerates[id] || framerate, memberFramerates, format: cpuTargets ? 0 : fmt, mainFormat: fmt, convertCheck, transparent, dstW: scaled?.dstW || 0, dstH: scaled?.dstH || 0, seq, members, depth: OutputLifecycle.depthFor(id), targets, memberTarget, memberFormats, memberSizes, cpuTargets, stageStream, serverStream, thumbStream, rtmpMembers, bmdMembers, webrtcMembers, presentMembers }
+            const captureOpts = { pipe, size: { width, height }, ratio, framerate: memberFramerates[id] || framerate, memberFramerates, format: cpuTargets ? 0 : fmt, mainFormat: fmt, convertCheck, transparent, dstW: scaled?.dstW || 0, dstH: scaled?.dstH || 0, seq, members, depth: OutputLifecycle.depthFor(id), targets, memberTarget, memberFormats, memberSizes, cpuTargets, stageStream, serverStream, thumbStream, rtmpMembers, bmdMembers, webrtcMembers, presentMembers, presentTargets }
             const anySender = members.some((m) => !!NdiSender.NDI[m]?.sender || !!OmtSender.OMT[m]?.sender)
             if (SenderCapture.captureFrame(id, source, captureOpts, anySender)) {
                 forwardAt.set(seq, { t: Date.now(), unc: OutputLifecycle.globalInFlight === 0, px: width * height })
@@ -1552,6 +1568,7 @@ export class OutputLifecycle {
         RenderGroups.remove(id)
         if (classmates.length && !this.closingAllOutputs) this.fitClass(classmates[0])
 
+        ProjectionWindows.remove(id)
         OutputPresenter.stop(id)
         MediaLayers.removeOutput(id)
         CaptureHelper.Lifecycle.stopCapture(id)

@@ -33,6 +33,8 @@ export type CaptureFrameOpts = {
     bmdMembers?: { [id: string]: { width: number; height: number; format: number; framerate: number } }
     webrtcMembers?: { [id: string]: { width: number; height: number } }
     presentMembers?: { [id: string]: { width: number; height: number } }
+    /** windows that draw a presenting member's frame, when it is not the member's own */
+    presentTargets?: { [outputId: string]: string[] }
     stageStream?: { width: number; height: number; quality: number; intervalMs: number } | null
     serverStream?: { width: number; height: number; intervalMs: number } | null
     thumbStream?: { width: number; height: number; quality: number } | null
