@@ -4,7 +4,9 @@ import { CaptureHelper } from "../../capture/CaptureHelper"
 import type { Output as OutputWindow } from "../Output"
 import { OutputHelper } from "../OutputHelper"
 import type { Output } from "../../../types/Output"
+import type { ProjectionConfig } from "../../../types/Projection"
 import { setOutputAlwaysOnTop } from "./OutputAlwaysOnTop"
+import { OutputVisibility } from "./OutputVisibility"
 
 // SET_VALUE handles only values that can change on a LIVE window. Keys that affect window creation
 // (transparent/invisible) or the window's offscreen (OSR) mode (the persistent ndi/webrtc/rtmp/blackmagic
@@ -39,6 +41,10 @@ const setValues = {
     boundsLocked: (value: boolean, _window: BrowserWindow, id: string, output: OutputWindow) => {
         output.boundsLocked = value
         OutputHelper.Lifecycle.updateWindowConstraints(id)
+    },
+    // only for projectors that are on; the on/off button sends the settings along
+    projection: (value: ProjectionConfig | undefined, _window: BrowserWindow, id: string, output: OutputWindow) => {
+        OutputVisibility.updateProjection(id, { invisible: output.invisible, projection: value })
     }
 }
 

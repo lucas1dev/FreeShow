@@ -44,6 +44,8 @@ export async function startup() {
             if (type) loaded.set(true)
 
             if (type === "pdf") return
+            // only draws frames; the page itself asks for what it needs
+            if (type === "projector") return
             // a media window takes the same data as an output
             if (type === "output" || type === "media") {
                 startupOutput()

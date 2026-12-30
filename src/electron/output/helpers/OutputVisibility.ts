@@ -3,9 +3,11 @@ import { screen } from "electron"
 import { isMac, mainWindow, toApp } from "../.."
 import { MAIN, OUTPUT } from "../../../types/Channels"
 import type { Output } from "../../../types/Output"
+import type { ProjectionConfig } from "../../../types/Projection"
 import { OutputHelper } from "../OutputHelper"
 import { setOutputAlwaysOnTop } from "./OutputAlwaysOnTop"
 import { OutputBounds } from "./OutputBounds"
+import { ProjectionWindows } from "./ProjectionWindows"
 
 export class OutputVisibility {
     static async toggleOutputs(data: { outputs: (Output & { id: string })[]; state: boolean; force?: boolean; autoStartup?: boolean; autoPosition?: boolean }) {
@@ -46,6 +48,8 @@ export class OutputVisibility {
             if (window.isVisible()) this.hideWindow(window)
             // capture-only: render at the configured resolution (DPI-corrected)
             OutputBounds.updateBounds({ id: output.id, bounds: output.bounds })
+            // a panoramic output is seen through its projectors, not through its own window
+            if (output.projection?.enabled) return this.toggleProjection(output.id, output.projection, state, autoStartup)
             return "invisible"
         }
 
@@ -72,6 +76,29 @@ export class OutputVisibility {
             if (state === true && !autoStartup) toApp(MAIN, { channel: "ALERT", data: "error.display" })
             return false
         }
+    }
+
+    private static toggleProjection(id: string, config: ProjectionConfig, state: boolean, autoStartup?: boolean): boolean {
+        if (!state) {
+            ProjectionWindows.hide(id)
+            return false
+        }
+
+        if (ProjectionWindows.show(id, config)) return true
+
+        // one that lost all its projectors while on is off from here, as the button says
+        ProjectionWindows.hide(id)
+        if (!autoStartup) toApp(MAIN, { channel: "ALERT", data: "projection.error_displays" })
+        return false
+    }
+
+    /** a projection that is on takes its new settings, or turns off without them; the on/off button follows */
+    static updateProjection(id: string, output: { invisible?: boolean; projection?: ProjectionConfig }) {
+        if (!ProjectionWindows.isActive(id)) return
+
+        if (output.invisible && output.projection?.enabled) ProjectionWindows.update(id, output.projection)
+        else ProjectionWindows.hide(id)
+        toApp(OUTPUT, { channel: "OUTPUT_STATE", data: [{ id, active: ProjectionWindows.hasWindows(id) }] })
     }
 
     static resolveOutputBounds(output: Partial<Output> & { bounds: Rectangle; boundsLocked?: boolean; screen?: string | null }, autoPosition = false): Rectangle {

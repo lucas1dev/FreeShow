@@ -6,6 +6,7 @@ import { MIN_DB } from "../audio/dBUtils"
 import { runAction } from "../components/actions/actions"
 import { getDynamicValue } from "../components/edit/scripts/itemHelpers"
 import { clone } from "../components/helpers/array"
+import { isDisplayOutput } from "../components/helpers/output"
 import { receiveMainGlobal } from "../IPC/main"
 import {
     actions,
@@ -116,11 +117,14 @@ const receiveOUTPUTasMAIN: any = {
                 else a[stateIndex] = newState
             })
 
-            // only enabled ones & not invisible
-            a = a.filter((state) => get(outputs)[state.id]?.enabled && !get(outputs)[state.id]?.invisible)
+            // only enabled ones & shown on a display
+            a = a.filter((state) => get(outputs)[state.id]?.enabled && isDisplayOutput(get(outputs)[state.id]))
 
             const getVisibleState = [...new Set(a.filter((state) => typeof state.active === "boolean").map((state) => state.active) as boolean[])]
+            // an invisible output only says it is off when its projection ended while it was on
+            const projectionEnded = newStates.some((state) => state.active === false && get(outputs)[state.id]?.invisible)
             if (getVisibleState.length === 1) outputDisplay.set(getVisibleState[0])
+            else if (!getVisibleState.length && projectionEnded) outputDisplay.set(false)
 
             return a
         })

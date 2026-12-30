@@ -1,6 +1,7 @@
 <script lang="ts">
     import MainLayout from "./MainLayout.svelte"
     import MainOutput from "./MainOutput.svelte"
+    import ProjectorOutput from "./ProjectorOutput.svelte"
     import MediaSource from "./components/output/layers/MediaSource.svelte"
     import ContextMenu from "./components/context/ContextMenu.svelte"
     import Pdf from "./components/export/Pdf.svelte"
@@ -69,6 +70,8 @@
 
 {#if $currentWindow === "pdf"}
     <Pdf />
+{:else if $currentWindow === "projector"}
+    <ProjectorOutput />
 {:else}
     <!-- "isWindows" is only set in main window -->
     {#if isWindows}

@@ -50,6 +50,7 @@
     import { keysToID } from "../helpers/array"
     import Icon from "../helpers/Icon.svelte"
     import { getExtension, getMediaType } from "../helpers/media"
+    import { isDisplayOutput } from "../helpers/output"
     import { getLayoutRef, getSlideHighlightIndexes } from "../helpers/show"
     import { _show } from "../helpers/shows"
     import T from "../helpers/T.svelte"
@@ -355,7 +356,8 @@
         },
         toggle_output: () => {
             let outputId = contextElem?.id || ""
-            disabled = !!$outputs[outputId]?.invisible
+            const output = $outputs[outputId]
+            disabled = !!output && !isDisplayOutput(output)
         },
         move_to_front: () => {
             let previewOutputs = keysToID($outputs).filter((a) => a.enabled) //  && !a.invisible

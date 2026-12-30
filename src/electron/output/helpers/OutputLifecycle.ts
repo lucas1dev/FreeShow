@@ -1569,7 +1569,9 @@ export class OutputLifecycle {
         RenderGroups.remove(id)
         if (classmates.length && !this.closingAllOutputs) this.fitClass(classmates[0])
 
-        ProjectionWindows.remove(id)
+        // projectors that are on stay on while the output is made again, showing its last frame
+        if (reopen) OutputVisibility.updateProjection(id, reopen)
+        else ProjectionWindows.remove(id)
         OutputPresenter.stop(id)
         MediaLayers.removeOutput(id)
         CaptureHelper.Lifecycle.stopCapture(id)

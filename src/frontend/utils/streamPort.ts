@@ -1,6 +1,7 @@
 // NDI/OMT frames reach this window on a MessagePort from the receiving process, not over IPC, to avoid extra copies.
 
-export type StreamFrameData = { id: string; frame: any; time: number }
+/** `hold`: keeps the frame's buffer past the handler, until the returned function is called; without it the sender takes the buffer back */
+export type StreamFrameData = { id: string; frame: any; time: number; hold?: () => () => void }
 type StreamHandler = (data: StreamFrameData) => void
 
 const handlers: { [channel: string]: Set<StreamHandler> } = {}
@@ -12,6 +13,25 @@ let pendingHeader: { ipcChannel: string; id: string; time: number; xres: number;
 
 function dispatch(ipcChannel: string, data: StreamFrameData) {
     handlers[ipcChannel]?.forEach((handler) => handler(data))
+}
+
+// gives the buffer back once: right after the dispatch, or when the last handler that held it lets go
+function dispatchBuffer(ipcChannel: string, data: StreamFrameData, giveBack: () => void) {
+    let holders = 1 // the dispatch itself
+    const release = () => {
+        holders--
+        if (!holders) giveBack()
+    }
+    const hold = () => {
+        holders++
+        let held = true
+        return () => {
+            if (held) release()
+            held = false
+        }
+    }
+    dispatch(ipcChannel, { ...data, hold })
+    release()
 }
 
 function connectStream(targetId: string, port: number, token: string) {
@@ -38,9 +58,10 @@ function connectStream(targetId: string, port: number, token: string) {
         pendingHeader = null
         if (!header || !(message.data instanceof ArrayBuffer)) return
         const frame = { xres: header.xres, yres: header.yres, format: header.format, data: new Uint8Array(message.data) }
-        dispatch(header.ipcChannel, { id: header.id, frame, time: header.time })
         // ack after dispatch: the sender sizes its in-flight frames from the round trip
-        if (ws.readyState === WebSocket.OPEN) ws.send("1")
+        dispatchBuffer(header.ipcChannel, { id: header.id, frame, time: header.time }, () => {
+            if (ws.readyState === WebSocket.OPEN) ws.send("1")
+        })
     }
     ws.onclose = () => {
         if (socket === ws) socket = null
@@ -53,9 +74,11 @@ if (typeof window !== "undefined") {
         const message = e.data
         if (message?.type === "STREAM_FRAME" && message.data instanceof ArrayBuffer) {
             const buffer: ArrayBuffer = message.data
-            dispatch(message.ipcChannel, { id: message.id, frame: { xres: message.xres, yres: message.yres, format: message.format, data: new Uint8Array(buffer) }, time: message.time })
-            // after Svelte's flush (queued during dispatch), so the upload has read the buffer
-            queueMicrotask(() => window.postMessage({ type: "STREAM_ACK", target: message.target, slot: message.slot, data: buffer }, "*", [buffer]))
+            const frame = { xres: message.xres, yres: message.yres, format: message.format, data: new Uint8Array(buffer) }
+            dispatchBuffer(message.ipcChannel, { id: message.id, frame, time: message.time }, () => {
+                // after Svelte's flush (queued during dispatch), so the upload has read the buffer
+                queueMicrotask(() => window.postMessage({ type: "STREAM_ACK", target: message.target, slot: message.slot, data: buffer }, "*", [buffer]))
+            })
             return
         }
         if (message?.type === "STREAM_WS" && message.port && message.token) {

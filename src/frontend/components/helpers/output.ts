@@ -115,6 +115,11 @@ export function updateSyncedOutputs() {
 
 ///
 
+/** shown on a display when turned on: in its own window, or through the projectors of a panoramic output */
+export function isDisplayOutput(output: Output) {
+    return !output.invisible || !!output.projection?.enabled
+}
+
 export function toggleOutputs(outputIds: string[] | null = null, options: { force?: boolean; autoStartup?: boolean; state?: boolean } = {}) {
     if (outputIds === null) outputIds = getActiveOutputs(get(outputs), false)
     else outputIds = resolveOutputIds(outputIds)
@@ -126,7 +131,7 @@ export function toggleOutputs(outputIds: string[] | null = null, options: { forc
     // sort so display order can be changed! (needs app restart)
     const sortedOutputList = sortObject(sortByName(outputsList), "stageOutput")
 
-    const visibleOutputs = sortedOutputList.filter((a) => !a.invisible)
+    const visibleOutputs = sortedOutputList.filter(isDisplayOutput)
     const primaryVisibleId = visibleOutputs[0]?.id || outputIds[0]
     const currentOutputState = !!get(outputState).find((a) => a.id === primaryVisibleId)?.active
     const state = typeof options.state === "boolean" ? options.state : options.force || !(visibleOutputs.length === 1 ? currentOutputState : get(outputDisplay))

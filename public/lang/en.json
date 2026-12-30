@@ -1857,5 +1857,8 @@
         "confidence_highest": "If confident",
         "confidence_high": "If high confidence",
         "confidence_medium": "If medium confidence"
+    },
+    "projection": {
+        "error_displays": "Could not turn on the projectors. Check the display chosen for each one."
     }
 }
