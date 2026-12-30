@@ -60,7 +60,10 @@ export class OutputLifecycle {
             setTimeout(() => this.displaysChanged(), 500)
         })
         screen.on("display-added", () => {
-            setTimeout(() => this.displaysChanged(), 1000)
+            setTimeout(() => {
+                this.displaysChanged()
+                toApp(OUTPUT, { channel: "DISPLAY_ADDED" }) // it knows the settings of the outputs that are on
+            }, 1000)
         })
         screen.on("display-removed", () => {
             this.displaysChanged()
@@ -104,12 +107,12 @@ export class OutputLifecycle {
         const id: string = output.id || ""
         if (!id) return
 
+        output = OutputVisibility.asShown(output)
         if (OutputHelper.getOutput(id)) {
             CaptureHelper.Lifecycle.stopCapture(id)
             this.removeOutput(id, output, isShownNext)
             return
         }
-        output = OutputVisibility.asShown(output)
 
         this.clearPendingCaptureStart(id)
 
@@ -372,7 +375,7 @@ export class OutputLifecycle {
     }
 
     // presented frames come from the capture worker, which runs only on the shared-texture path
-    private static presenterCanDraw(): boolean {
+    static presenterCanDraw(): boolean {
         return this.useSharedTextureCapture()
     }
 
@@ -1568,6 +1571,8 @@ export class OutputLifecycle {
         return 1000 / Math.max(1, this.rendererTargetFps(id) || this.OSR_RENDER_FPS)
     }
 
+    private static reopening = new Map<string, (() => Promise<void>) | null>()
+
     static async removeOutput(id: string, reopen: Output | null = null, isShownNext = false) {
         this.clearPendingCaptureStart(id)
 
@@ -1577,7 +1582,7 @@ export class OutputLifecycle {
         if (classmates.length && !this.closingAllOutputs) this.fitClass(classmates[0])
 
         // projectors that are on stay on while the output is made again, showing its last frame
-        OutputVisibility.updateProjection(id, reopen)
+        OutputVisibility.updateProjection(id, reopen, isShownNext)
         OutputPresenter.stop(id)
         MediaLayers.removeOutput(id)
         CaptureHelper.Lifecycle.stopCapture(id)
@@ -1602,9 +1607,12 @@ export class OutputLifecycle {
             return
         }
 
+        // while it closes, it can be asked for again or deleted: the last one counts
+        this.reopening.set(id, reopen ? () => this.createOutput(reopen, isShownNext) : null)
         output.window.once("closed", () => {
             OutputHelper.deleteOutput(id)
-            if (reopen) OutputLifecycle.createOutput(reopen, isShownNext)
+            this.reopening.get(id)?.()
+            this.reopening.delete(id)
         })
 
         try {

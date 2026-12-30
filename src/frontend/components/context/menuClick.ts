@@ -62,7 +62,6 @@ import {
     overlays,
     playerVideos,
     popupData,
-    presentationStopped,
     previousShow,
     profiles,
     projects,
@@ -112,7 +111,8 @@ import { clone, removeDuplicates, sortObjectNumbers } from "../helpers/array"
 import { copy, cut, deleteAction, duplicate, paste, selectAll } from "../helpers/clipboard"
 import { history, redo, undo } from "../helpers/history"
 import { getExtension, getFileName, getMediaLayerType, getMediaStyle, getMediaType, removeExtension, splitPath } from "../helpers/media"
-import { defaultOutput, getCurrentStyle, getFirstActiveOutput, isOutputBound, resolveOutputId, setOutput, toggleOutput, toggleOutputs, updateActiveSceneOutputs } from "../helpers/output"
+import { defaultOutput, getCurrentStyle, getFirstActiveOutput, isOutputBound, resolveOutputId, setOutput, toggleOutput, updateActiveSceneOutputs } from "../helpers/output"
+import { forceOutputs } from "../helpers/presentation"
 import { select } from "../helpers/select"
 import { bindSlidesToOutput, checkName, formatToFileName, getLayoutRef, openShow, removeTemplatesFromShow, updateShowsList } from "../helpers/show"
 import { changeSingleOutputStyle, sendMidi } from "../helpers/showActions"
@@ -884,10 +884,7 @@ const clickActions = {
     },
 
     // output
-    force_output: () => {
-        presentationStopped.set(false)
-        toggleOutputs(null, { force: true })
-    },
+    force_output: () => forceOutputs(),
     align_with_screen: () => send(OUTPUT, ["ALIGN_WITH_SCREEN"]),
     choose_screen: () => {
         popupData.set({ activateOutput: true })

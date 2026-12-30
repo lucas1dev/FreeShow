@@ -17,13 +17,18 @@ export class OutputVisibility {
     // outputs whose window is being made again, because they now cover more or fewer displays
     private static changing = new Map<string, Promise<void>>()
 
-    static async toggleOutputs(data: { outputs: (Output & { id: string })[]; state: boolean; force?: boolean; autoStartup?: boolean; autoPosition?: boolean }) {
+    static async toggleOutputs(data: { outputs: (Output & { id: string })[]; state: boolean; force?: boolean; autoStartup?: boolean; autoPosition?: boolean; resume?: boolean }) {
         const newStates: OutputState[] = []
 
         for (const { id } of data.outputs) if (this.changing.has(id)) await this.changing.get(id)
 
+        const asked = data.outputs.map((a) => this.asShown(a))
+        // presenting again turns on what is not on a screen, and leaves the rest alone
+        const kept = data.resume ? asked.filter((a) => this.staysOn(a)) : []
+        kept.forEach(({ id }) => newStates.push(this.stateOf(id, true)))
+        const outputs = asked.filter((a) => !kept.includes(a))
+
         // list order decides stacking; offscreen outputs are created first (awaited) so displayed ones can join their render
-        const outputs = data.outputs.map((a) => this.asShown(a))
         const rendersOffscreen = (o: Output) => !!(o.ndi || o.omt || o.webrtc || o.rtmp || o.blackmagic || o.invisible)
         const missing = outputs.filter((o) => !this.hasWindow(o.id))
         for (const output of [...missing.filter(rendersOffscreen), ...missing.filter((o) => !rendersOffscreen(o))]) {
@@ -46,7 +51,8 @@ export class OutputVisibility {
      * and each display gets a window with its part, like the projectors of a panoramic output
      */
     static asShown<T extends Output>(output: T): T {
-        if (!isMac || output.invisible || !output.bounds) return output
+        // those windows draw frames of the graphics card
+        if (!isMac || output.invisible || !output.bounds || !OutputHelper.Lifecycle.presenterCanDraw()) return output
         const projection = spanDisplays(output.bounds, ProjectionWindows.environment())
         return projection ? { ...output, invisible: true, projection } : output
     }
@@ -65,10 +71,11 @@ export class OutputVisibility {
             const wasOn = current.span ? ProjectionWindows.hasWindows(data.id) : this.hasWindow(data.id) && current.window.isVisible()
 
             await this.fitWindow(output as Output & { id: string }, wasOn)
-            OutputHelper.Lifecycle.boundsChanged(output)
+            const isReady = this.isFit(output as Output & { id: string }) // not when it was deleted in the meantime
+            if (isReady) OutputHelper.Lifecycle.boundsChanged(output)
             if (!wasOn) return
 
-            const active = this.toggleOutput(output as Output & { id: string }, true, false, false, true)
+            const active = isReady && this.toggleOutput(output as Output & { id: string }, true, false, false, true)
             toApp(OUTPUT, { channel: "OUTPUT_STATE", data: [this.stateOf(data.id, active)] })
         })
     }
@@ -84,6 +91,15 @@ export class OutputVisibility {
 
     private static isFit(output: Output & { id: string }): boolean {
         return this.hasWindow(output.id) && !!OutputHelper.getOutput(output.id).span === isSpan(output)
+    }
+
+    // one that lost a display goes on with the others, and one that now covers more of them is made again
+    private static staysOn(output: Output & { id: string }): boolean {
+        if (!this.hasWindow(output.id)) return false
+
+        const { span, window } = OutputHelper.getOutput(output.id)
+        if (span || (output.projection?.enabled && !isSpan(output))) return ProjectionWindows.hasWindows(output.id)
+        return this.isFit(output) && window.isVisible()
     }
 
     // whether a window is hidden or shown on a display is fixed when it is made
@@ -157,13 +173,13 @@ export class OutputVisibility {
         return false
     }
 
-    /** a projection that is on takes its new settings, or turns off without them; the on/off button follows */
-    static updateProjection(id: string, output: { invisible?: boolean; projection?: ProjectionConfig } | null) {
+    /** a projection that is on takes its new settings, or turns off without them; the on/off button follows, unless it is `isShownNext` another way */
+    static updateProjection(id: string, output: { invisible?: boolean; projection?: ProjectionConfig } | null, isShownNext = false) {
         if (!ProjectionWindows.isActive(id)) return
 
         if (output?.invisible && output.projection?.enabled) ProjectionWindows.update(id, output.projection)
         else ProjectionWindows.hide(id)
-        this.sendProjectionState(id)
+        if (!isShownNext) this.sendProjectionState(id)
     }
 
     /** from the settings: the projectors go back to how they were unless the operator confirms the picture */

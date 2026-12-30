@@ -2,13 +2,37 @@
 // The preview keeps the content in every case.
 
 import { get } from "svelte/store"
-import { outputDisplay, outputs, presentationStopped, standbyOutputs } from "../../stores"
+import { outputDisplay, outputs, outputState, presentationStopped, standbyOutputs } from "../../stores"
 import { isDisplayOutput, toggleOutputs } from "./output"
 
 /** the "Present" button: turns the outputs on when all are off, and then goes between the content and only the background */
 export function togglePresenting(options: { force?: boolean } = {}) {
-    if (get(outputDisplay)) presentationStopped.update((a) => !a)
-    else toggleOutputs(null, options)
+    if (!get(outputDisplay)) toggleOutputs(null, options)
+    else if (!get(presentationStopped)) presentationStopped.set(true)
+    else present()
+}
+
+function present() {
+    presentationStopped.set(false)
+    // one can be off while the others are on; those stay as they are
+    toggleOutputs(null, { state: true, resume: true })
+}
+
+/** for actions, MIDI and the API, where on and off are about the windows. `value` undefined: the opposite */
+export function toggleWindows(value?: boolean) {
+    if (value !== false && get(outputDisplay) && get(presentationStopped)) present()
+    else toggleOutputs(null, { state: value })
+}
+
+export function forceOutputs() {
+    presentationStopped.set(false)
+    toggleOutputs(null, { force: true })
+}
+
+/** the outputs that are on also show on a display that was just connected, when they were placed over it */
+export function displayAdded() {
+    const on = get(outputState).flatMap(({ id, active }) => (active === true ? [id] : []))
+    if (on.length) toggleOutputs(on, { state: true, resume: true })
 }
 
 /** every screen goes back to its desktop; until then it stays as it is, or the content would show for an instant */

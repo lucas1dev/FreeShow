@@ -50,12 +50,12 @@ async function start() {
     const showContent = () => shows("the picture", WHITE, WHITE, WHITE)
     const showBackground = () => shows("only the backgrounds", RED, GREEN, BLUE)
 
-    return { app, main, present, turnOff, twice, showContent, showBackground, windowsWhenOff: await windowCount() }
+    return { app, main, present, turnOff, twice, shows, showContent, showBackground, windowsWhenOff: await windowCount() }
 }
 
 test("stopping leaves the background on every screen, and only the other button shows the desktop", async () => {
     test.setTimeout(120_000)
-    const { app, main, present, turnOff, twice, showContent, showBackground, windowsWhenOff } = await start()
+    const { app, main, present, turnOff, twice, shows, showContent, showBackground, windowsWhenOff } = await start()
 
     await test.step("off, there is nothing to turn off", async () => {
         await expect(turnOff).toBeDisabled()
@@ -81,6 +81,12 @@ test("stopping leaves the background on every screen, and only the other button 
         const before = await offscreenWindow()
         await app.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().forEach((window) => window.webContents.send("OUTPUT", { channel: "RESTART", data: { id: "pano" } })))
         await waitFor("a new output window", 10_000, async () => ![undefined, before].includes(await offscreenWindow()))
+        await main.waitForTimeout(4000) // until its page has everything; the projectors keep the last picture meanwhile
+        await app.rest("change_output_style", { outputId: "pano", styleId: "blue" }) // so this is a picture of the new page
+        await shows("only the backgrounds, in the new page too", BLUE, BLUE, BLUE)
+        await main.waitForTimeout(1000)
+        await shows("nothing else after that", BLUE, BLUE, BLUE)
+        await app.rest("change_output_style", { outputId: "pano", styleId: "halves" })
         await showBackground()
         await expect(present).toHaveClass(/\boff\b/)
     })
@@ -89,6 +95,18 @@ test("stopping leaves the background on every screen, and only the other button 
         await present.click()
         await showContent()
         await expect(present).toHaveClass(/\bon\b/)
+    })
+
+    await test.step("presenting again also turns on an output that was hidden while the others stayed on", async () => {
+        await twice(present)
+        await showBackground()
+        await app.app.evaluate(({ BrowserWindow }) =>
+            BrowserWindow.getAllWindows()
+                .find((window) => window.getTitle() === "Primary")!
+                .hide()
+        )
+        await present.click()
+        await showContent()
     })
 
     await test.step("the other button shows the desktop, also while presenting, and then it starts with the content", async () => {

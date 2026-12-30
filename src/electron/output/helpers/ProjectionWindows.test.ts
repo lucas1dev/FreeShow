@@ -5,7 +5,7 @@ import { applyLayout, createProjection, setRegion, setScreen, type DisplayInfo, 
 // The rules of projectors that are on, with fake windows and displays. The real ones are in config/testing/outputs/projection*.test.ts
 
 // stack: the open windows, the one in front last
-const h = vi.hoisted(() => ({ displays: [] as any[], operator: 1, sent: [] as { channel: string; data: any }[], outputs: {} as { [id: string]: any }, stack: [] as any[], toPages: [] as [any, { channel: string; data: any }][], toOutputs: [] as [string, { channel: string; data: any }][], alone: new Map<string, boolean>(), mainPage: {} as { [event: string]: (...args: any[]) => void }, createOutput: vi.fn(), boundsChanged: vi.fn() }))
+const h = vi.hoisted(() => ({ displays: [] as any[], operator: 1, sent: [] as { channel: string; data: any }[], outputs: {} as { [id: string]: any }, stack: [] as any[], toPages: [] as [any, { channel: string; data: any }][], toOutputs: [] as [string, { channel: string; data: any }][], alone: new Map<string, boolean>(), mainPage: {} as { [event: string]: (...args: any[]) => void }, createOutput: vi.fn(), boundsChanged: vi.fn(), canDraw: true }))
 
 vi.mock("electron", () => {
     class BrowserWindow {
@@ -47,7 +47,7 @@ vi.mock("../..", () => {
 vi.mock("../../capture/CaptureHelper", () => ({ CaptureHelper: { MAX_CONFIGURABLE_FPS: 60, updateRenderRate: () => {} } }))
 vi.mock("../../blackmagic/bmdTalk", () => ({ initializeSender: () => {} }))
 vi.mock("../../utils/windowOptions", () => ({ outputOptions: {} }))
-vi.mock("../OutputHelper", () => ({ OutputHelper: { getOutput: (id: string) => h.outputs[id], setOutput: () => {}, Bounds: { updateBounds: () => {} }, Lifecycle: { requestRepaint: () => {}, createOutput: h.createOutput, boundsChanged: h.boundsChanged }, Send: { sendToWindow: (id: string, message: any) => h.toOutputs.push([id, message]) } } }))
+vi.mock("../OutputHelper", () => ({ OutputHelper: { getOutput: (id: string) => h.outputs[id], setOutput: () => {}, Bounds: { updateBounds: () => {} }, Lifecycle: { requestRepaint: () => {}, createOutput: h.createOutput, boundsChanged: h.boundsChanged, presenterCanDraw: () => h.canDraw }, Send: { sendToWindow: (id: string, message: any) => h.toOutputs.push([id, message]) } } }))
 vi.mock("./OutputAlwaysOnTop", () => ({ setOutputAlwaysOnTop: () => {}, useOutputPanel: () => false }))
 vi.mock("./OutputBounds", () => ({ OutputBounds: { disableWindowMoveListener: () => {}, updateBounds: () => {} } }))
 vi.mock("./OutputPresenter", () => ({ OutputPresenter: { connect: () => {}, disconnect: () => {}, resetWorker: () => {} } }))
@@ -629,8 +629,8 @@ describe("saída comum sobre várias telas (macOS)", () => {
         h.createOutput.mockReset()
         h.boundsChanged.mockReset()
         // as OutputLifecycle: closes the window, and makes it again as asked
-        h.createOutput.mockImplementation(async (output: any) => {
-            if (h.outputs[output.id]) OutputVisibility.updateProjection(output.id, output)
+        h.createOutput.mockImplementation(async (output: any, isShownNext: boolean) => {
+            if (h.outputs[output.id]) OutputVisibility.updateProjection(output.id, output, isShownNext)
             h.outputs[output.id]?.window.destroy()
             h.outputs[output.id] = { window: new BrowserWindow(output.bounds), invisible: output.invisible, span: output.projection?.layout === "span" }
         })
@@ -700,5 +700,81 @@ describe("saída comum sobre várias telas (macOS)", () => {
         connect(1, 2, 3, 4)
         ProjectionWindows.syncDisplays()
         expect([window("p1")?.getBounds().x, window("p2")?.getBounds().x]).toEqual([4000, 6000])
+    })
+
+    it("passar para uma tela só não diz que desligou no caminho, ou a apresentação parada voltaria com o conteúdo", async () => {
+        await toggle(wide, true)
+        h.sent.length = 0
+        await change(single)
+        const states = h.sent.filter((a) => a.channel === "OUTPUT_STATE").flatMap((a) => a.data)
+        expect(states.map((a) => a.active)).toEqual([true])
+    })
+
+    describe("apresentar de novo, com as saídas ligadas", () => {
+        const resume = async (output: any) => {
+            const done = OutputVisibility.toggleOutputs({ outputs: [output], state: true, resume: true })
+            await vi.advanceTimersByTimeAsync(200)
+            await done
+        }
+
+        it("o que está na tela fica como está, também sobre a janela do operador", async () => {
+            const covering = { ...single, bounds: { x: 2000, y: 0, width: 1920, height: 1080 } }
+            await toggle(covering, true)
+            const { window } = h.outputs.wide
+            const stack = [...h.stack]
+            await resume(covering)
+            expect(h.outputs.wide.window).toBe(window)
+            expect(h.stack).toEqual(stack)
+            expect(lastState()).toMatchObject({ id: "wide", active: true })
+        })
+
+        it("uma saída que tinha ficado escondida volta à tela", async () => {
+            await toggle(single, true)
+            h.outputs.wide.window.hide()
+            await resume(single)
+            expect(h.outputs.wide.window.isVisible()).toBe(true)
+        })
+
+        it("uma tela que chegou depois ganha a sua parte", async () => {
+            connect(1, 2)
+            await toggle(wide, true)
+            expect(window("p1")).toBe(null)
+
+            connect(1, 2, 3)
+            await resume(wide)
+            expect([window("p1"), window("p2")].map((a) => a?.getBounds().x)).toEqual([4000, 6000])
+        })
+
+        it("com uma tela a menos, a que ficou não é refeita", async () => {
+            await toggle(wide, true)
+            connect(1, 2)
+            ProjectionWindows.syncDisplays()
+            const left = window("p1")
+            h.createOutput.mockClear()
+            await resume(wide)
+            expect(h.createOutput).not.toHaveBeenCalled()
+            expect(window("p1")).toBe(left)
+        })
+    })
+
+    it("sem a placa de vídeo, que desenha as janelas de cada tela, continua uma janela comum", async () => {
+        h.canDraw = false
+        await toggle(wide, true)
+        expect(h.createOutput.mock.calls[0][0].invisible).toBe(undefined)
+        h.canDraw = true
+    })
+
+    it("excluída enquanto a janela é refeita, não é ligada", async () => {
+        await toggle(single, true)
+        h.createOutput.mockImplementation(async (output: any) => {
+            h.outputs[output.id]?.window.destroy()
+            delete h.outputs[output.id]
+        })
+        h.createOutput.mockClear()
+        const done = OutputVisibility.boundsChanged(wide)
+        await vi.advanceTimersByTimeAsync(5000)
+        await done
+        expect(h.createOutput).toHaveBeenCalledTimes(1)
+        expect(window("p1")).toBe(null)
     })
 })

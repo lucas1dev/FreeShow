@@ -21,6 +21,7 @@ import { getInteraction, startInteraction, stopInteraction } from "../drawer/pag
 import { pauseAllTimers } from "../drawer/timers/timers"
 import { getSlideThumbnail, getThumbnail } from "../helpers/media"
 import { changeStageOutputLayout, setOutput, startCamera, startRtmpStreaming, startScene, startScreen, startStreaming, stopRtmpStreaming, stopStreaming, toggleOutputs } from "../helpers/output"
+import { toggleWindows } from "../helpers/presentation"
 import { OutputHelper } from "../helpers/OutputHelper"
 import { changeOutputStyle, playSlideTimers, randomSlide, replaceDynamicValues, selectProjectShow, sendMidi, startShow } from "../helpers/showActions"
 import { startTimerById, startTimerByName, stopTimers } from "../helpers/timerTick"
@@ -295,7 +296,7 @@ export const API_ACTIONS = {
     start_output_recording: (data: API_id_optional = {}) => toggleOutputRecording({ ...data, value: true }),
     stop_output_recording: (data: API_id_optional = {}) => toggleOutputRecording({ ...data, value: false }),
     lock_output: (data: API_output_lock) => toggleLock(data), // BC
-    toggle_output_windows: (data: API_toggle_specific = {}) => toggleOutputs(null, { state: data.value }), // BC
+    toggle_output_windows: (data: API_toggle_specific = {}) => toggleWindows(data.value), // BC
     toggle_output: (data: API_toggle) => toggleOutputs([data.id], { state: data.value }),
     id_select_output_style: (data: API_id) => changeOutputStyle({ styleId: data.id }), // BC
     change_output_style: (data: API_output_style) => changeOutputStyle(data),

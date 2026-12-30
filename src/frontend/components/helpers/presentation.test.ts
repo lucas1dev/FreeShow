@@ -5,12 +5,12 @@ const h = vi.hoisted(() => ({ toggled: [] as any[] }))
 
 vi.mock("../../stores", async () => {
     const { writable } = await import("svelte/store")
-    return { outputDisplay: writable(false), outputs: writable({}), presentationStopped: writable(false), standbyOutputs: writable({}) }
+    return { outputDisplay: writable(false), outputs: writable({}), outputState: writable([]), presentationStopped: writable(false), standbyOutputs: writable({}) }
 })
 vi.mock("./output", () => ({ isDisplayOutput: (a: any) => !a.invisible || !!a.projection?.enabled, toggleOutputs: (...args: any[]) => h.toggled.push(args) }))
 
-import { outputDisplay, outputs, presentationStopped, standbyOutputs } from "../../stores"
-import { keepStandby, togglePresenting, turnOffOutputs } from "./presentation"
+import { outputDisplay, outputs, outputState, presentationStopped, standbyOutputs } from "../../stores"
+import { displayAdded, forceOutputs, keepStandby, togglePresenting, toggleWindows, turnOffOutputs } from "./presentation"
 
 beforeAll(() => keepStandby())
 beforeEach(() => {
@@ -31,9 +31,12 @@ describe("apresentar, parar e desativar", () => {
         togglePresenting()
         expect(get(standbyOutputs)).toEqual({ screen: true, pano: true })
 
+        expect(h.toggled).toEqual([])
+
         togglePresenting()
         expect(get(standbyOutputs)).toEqual({})
-        expect(h.toggled).toEqual([])
+        // an output that is off although the others are on, or that needs a window on one more display, is repaired here
+        expect(h.toggled).toEqual([[null, { state: true, resume: true }]])
     })
 
     it("desativar desliga as saídas, e o fundo fica até elas fecharem", () => {
@@ -64,5 +67,55 @@ describe("apresentar, parar e desativar", () => {
         outputs.update((a) => a)
         stop()
         expect(count).toBe(1)
+    })
+
+    it("ações, MIDI e API: com a apresentação parada, ligar ou alternar apresenta; desligar mostra o desktop", () => {
+        for (const value of [true, undefined]) {
+            outputDisplay.set(true)
+            presentationStopped.set(true)
+            toggleWindows(value)
+            expect(get(presentationStopped)).toBe(false)
+            expect(h.toggled.pop()).toEqual([null, { state: true, resume: true }])
+        }
+
+        presentationStopped.set(true)
+        toggleWindows(false)
+        expect(get(presentationStopped)).toBe(true) // until the windows close
+        expect(h.toggled.pop()).toEqual([null, { state: false }])
+    })
+
+    it("ações, MIDI e API: apresentando ou com tudo desligado, continuam como eram", () => {
+        for (const isOn of [true, false]) {
+            outputDisplay.set(isOn)
+            for (const value of [true, false, undefined]) {
+                toggleWindows(value)
+                expect(h.toggled.pop()).toEqual([null, { state: value }])
+            }
+        }
+    })
+
+    it("forçar as saídas também traz o conteúdo", () => {
+        outputDisplay.set(true)
+        presentationStopped.set(true)
+        forceOutputs()
+        expect(get(presentationStopped)).toBe(false)
+        expect(h.toggled).toEqual([[null, { force: true }]])
+    })
+
+    it("uma tela conectada depois: só as saídas ligadas são conferidas, e as paradas seguem paradas", () => {
+        outputState.set([])
+        displayAdded()
+        expect(h.toggled).toEqual([])
+
+        outputDisplay.set(true)
+        presentationStopped.set(true)
+        outputState.set([
+            { id: "screen", active: true },
+            { id: "pano", active: false },
+            { id: "ndi", active: "invisible" }
+        ])
+        displayAdded()
+        expect(h.toggled).toEqual([[["screen"], { state: true, resume: true }]])
+        expect(get(presentationStopped)).toBe(true)
     })
 })

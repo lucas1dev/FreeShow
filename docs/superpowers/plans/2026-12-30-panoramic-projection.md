@@ -388,6 +388,8 @@ Encontradas no teste com dois monitores de resoluções diferentes. Valem para t
 | Uma saída larga aparecia em uma tela só | O macOS desenha uma janela em uma única tela ("Monitores têm Spaces separados", ligado de fábrica) | `outputSpan.ts`: a saída é desenhada uma vez, e cada tela ganha uma janela com a sua parte |
 | Em uma saída larga, a imagem saía do lugar e passava da borda de baixo | `Zoomed.svelte` calculava as margens para uma largura de 1920 px | `cropping.ts`, com o tamanho real da janela |
 
+Limites conhecidos da saída larga no macOS: em telas Retina a imagem fica um pouco menos nítida, não há interação com o mouse, e uma saída maior que a sua tela agora aparece também na tela ao lado. Sem aceleração de vídeo, ela continua em uma tela só.
+
 Pedido novo: "Parar apresentação" deixa só o fundo do estilo nas telas, com o conteúdo no preview. "Desativar projeção" mostra o desktop. Ver `presentation.ts` e `OutputStandby.svelte`.
 
 ## CP2: emenda invisível

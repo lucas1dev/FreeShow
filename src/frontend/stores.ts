@@ -495,6 +495,7 @@ export const $ = {
     events,
     drawSettings,
     stageShows,
+    standbyOutputs,
     scriptures,
     scripturesCache,
     scriptureSettings,

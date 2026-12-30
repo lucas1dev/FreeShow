@@ -1,4 +1,4 @@
-import { get } from "svelte/store"
+import { get, type Readable } from "svelte/store"
 import { OUTPUT, REMOTE, STAGE } from "../../types/Channels"
 import { AudioPlayer } from "../audio/audioPlayer"
 import { midiInListen } from "../components/actions/midi"
@@ -479,7 +479,7 @@ export function storeSubscriber() {
     })
 }
 
-const initalOutputData = {
+const initalOutputData: { [channel: string]: keyof typeof $ | { data: keyof typeof $ } } = {
     LANGUAGE: "language",
 
     STYLES: "styles",
@@ -528,8 +528,8 @@ export function sendInitialOutputData() {
         const storeKey = initalOutputData[KEY]
 
         let storeData: any
-        if (storeKey.data) storeData = { data: get($[storeKey.data]) }
-        else storeData = get($[storeKey])
+        if (typeof storeKey === "string") storeData = get($[storeKey] as Readable<any>)
+        else storeData = { data: get($[storeKey.data] as Readable<any>) }
         if (storeData === undefined) storeData = {}
 
         send(OUTPUT, [KEY], storeData)

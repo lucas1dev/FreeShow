@@ -23,7 +23,16 @@ vi.mock("electron", () => {
         on(event: string, listener: any) {
             ;(this.listeners[event] ||= []).push(listener)
         }
-        once() {}
+        once(event: string, listener: any) {
+            if (event === "closed") this.on(event, listener)
+        }
+        removeAllListeners() {}
+        close = () =>
+            void setTimeout(() => {
+                if (this.destroyed) return
+                this.destroy()
+                this.emit("closed")
+            }, 50)
         emit = (event: string, ...args: any[]) => this.listeners[event]?.forEach((listener) => listener(...args))
         getBounds = () => this.bounds
         // as on macOS, where the limits also hold for the app itself
@@ -184,4 +193,21 @@ it("uma janela que aparece logo depois de criada não nasce minimizada, também 
     await OutputLifecycle.createOutput(plain, true)
     expect(h.outputs.shown.window.isDestroyed()).toBe(false)
     expect(h.outputs.shown.window.minimized).toBe(false)
+})
+
+it("uma saída excluída enquanto a janela é refeita não volta, e duas mudanças seguidas deixam uma janela só", async () => {
+    await create(pano)
+    OutputLifecycle.createOutput(pano)
+    await vi.advanceTimersByTimeAsync(10)
+    OutputLifecycle.removeOutput("pano")
+    await vi.advanceTimersByTimeAsync(500)
+    expect(h.outputs.pano).toBe(undefined)
+
+    await create(pano)
+    const { window } = h.outputs.pano
+    OutputLifecycle.createOutput({ ...pano, name: "First" })
+    OutputLifecycle.createOutput({ ...pano, name: "Last", transparent: true })
+    await vi.advanceTimersByTimeAsync(500)
+    expect(h.outputs.pano.window).not.toBe(window)
+    expect(h.outputs.pano.transparent).toBe(true)
 })

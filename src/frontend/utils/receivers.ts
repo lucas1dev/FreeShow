@@ -9,6 +9,7 @@ import { runAction } from "../components/actions/actions"
 import { getDynamicValue } from "../components/edit/scripts/itemHelpers"
 import { clone } from "../components/helpers/array"
 import { isDisplayOutput } from "../components/helpers/output"
+import { displayAdded } from "../components/helpers/presentation"
 import { projectionReverted, withLatestConfig } from "../components/helpers/projection"
 import { receiveMainGlobal } from "../IPC/main"
 import {
@@ -114,6 +115,7 @@ const receiveOUTPUTasMAIN: any = {
     RESTART: ({ id }) => restartOutputs(id),
     // DISPLAY: (a: any) => outputDisplay.set(a.enabled),
     PROJECTION_DISPLAYS: (a: ProjectionEnvironment) => projectionDisplays.set(a),
+    DISPLAY_ADDED: () => displayAdded(),
     PROJECTION_REVERTED: (a: { id: string; config: ProjectionConfig | null }) => projectionReverted(a),
     OUTPUT_STATE: (newStates: OutputState[]) => {
         outputState.update((a) => {
