@@ -48,7 +48,7 @@ export class OutputHelper {
             // PREVIEW_BOUNDS: (data) => OutputHelper.Bounds.setPreviewBounds(data),
 
             // from the panoramic output settings; the on/off button uses TOGGLE_OUTPUTS and asks nothing
-            PROJECTION_START: (data: { id: string; config: ProjectionConfig }) => OutputHelper.Visibility.tryProjection(data),
+            PROJECTION_START: (data: { id: string; config: ProjectionConfig; output?: Output }) => OutputHelper.Visibility.tryProjection(data),
             PROJECTION_CONFIRM: (data: { id: string }) => ProjectionWindows.confirm(data.id),
             PROJECTION_REVERT: (data: { id: string }) => {
                 if (ProjectionWindows.isUnconfirmed(data.id)) OutputHelper.Visibility.revertProjection(data.id)

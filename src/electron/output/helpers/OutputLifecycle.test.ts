@@ -7,7 +7,7 @@ import { applyLayout, createProjection, setRegion, type ProjectionConfig, type S
 const h = vi.hoisted(() => {
     const outputs: { [id: string]: any } = {}
     // Bounds and Lifecycle are the real ones, added below
-    const helper: any = { getKeys: () => Object.keys(outputs), getOutput: (id: string) => outputs[id], setOutput: (id: string, output: any) => (outputs[id] = output), Send: { sendToWindow: () => {} } }
+    const helper: any = { getKeys: () => Object.keys(outputs), getOutput: (id: string) => outputs[id], setOutput: (id: string, output: any) => (outputs[id] = output), deleteOutput: (id: string) => delete outputs[id], Send: { sendToWindow: () => {} } }
     return { outputs, helper, frames: [] as any[], isOn: true }
 })
 
@@ -33,7 +33,9 @@ vi.mock("electron", () => {
         }
         setMinimumSize = (width: number, height: number) => (this.limits.min = { width, height })
         setMaximumSize = (width: number, height: number) => (this.limits.max = { width, height })
-        isDestroyed = () => false
+        private destroyed = false
+        isDestroyed = () => this.destroyed
+        destroy = () => void (this.destroyed = true)
         setSkipTaskbar() {}
         setResizable() {}
         setMovable() {}
@@ -41,22 +43,22 @@ vi.mock("electron", () => {
     return { BrowserWindow, screen: { getAllDisplays: () => [], getDisplayMatching: () => ({ scaleFactor: 1 }) } }
 })
 vi.mock("../..", () => ({ OUTPUT_CONSOLE: false, getMainWindow: () => null, hardwareAccelerationDisabled: false, isMac: true, loadWindowContent: () => {}, toApp: () => {} }))
-vi.mock("../../blackmagic/BlackmagicBridge", () => ({ BlackmagicBridge: { isReady: () => false } }))
+vi.mock("../../blackmagic/BlackmagicBridge", () => ({ BlackmagicBridge: { isReady: () => false, stop: () => {} } }))
 vi.mock("../../blackmagic/bmdTalk", () => ({ initializeSender: () => {} }))
 vi.mock("../../capture/CaptureHelper", () => ({
     CaptureHelper: {
         MAX_CONFIGURABLE_FPS: 60,
         updateRenderRate: () => {},
-        Lifecycle: { startCapture: () => {} },
+        Lifecycle: { startCapture: () => {}, stopCapture: () => {} },
         Transmitter: { getReadbackFormat: () => 0, groupOffMainInfo: () => ({ eligible: true, needsScaled: false }), stageStreamRequest: () => null, serverStreamRequest: () => null, thumbRequest: () => null, transmitFrame: () => {} }
     }
 }))
 vi.mock("../../capture/PreviewStream", () => ({ PreviewStream: { hasSubscribers: () => false } }))
 vi.mock("../../capture/SenderCapture", () => ({ SenderCapture: { releaseTextureCallbacks: {}, captureDoneCallbacks: {}, captureFrame: (id: string, _source: any, options: any) => void h.frames.push({ id, ...options }) } }))
 vi.mock("../../capture/StreamReceiverHost", () => ({ StreamReceiverHost: {} }))
-vi.mock("../../ndi/NdiSender", () => ({ NdiSender: { NDI: {}, startMainDiag: () => {}, createSenderNDI: async () => {}, initNameNDI: () => "" } }))
+vi.mock("../../ndi/NdiSender", () => ({ NdiSender: { NDI: {}, startMainDiag: () => {}, createSenderNDI: async () => {}, stopSenderNDI: () => {}, initNameNDI: () => "" } }))
 vi.mock("../../ndi/talk", () => ({ setDataNDI: () => {} }))
-vi.mock("../../omt/OmtSender", () => ({ OmtSender: { OMT: {} } }))
+vi.mock("../../omt/OmtSender", () => ({ OmtSender: { OMT: {}, stopSenderOMT: () => {} } }))
 vi.mock("../../omt/talk", () => ({ setDataOMT: () => {} }))
 vi.mock("../../streaming/RtmpBridge", () => ({ RtmpBridge: { runningConfig: () => null } }))
 vi.mock("../../streaming/WebRtcHost", () => ({ WebRtcHost: { isRunning: () => false } }))
@@ -64,10 +66,10 @@ vi.mock("../../utils/gpu", () => ({ gpuCompositingAvailable: () => true, gpuStat
 vi.mock("../../utils/ruleCheck", () => ({ ruleViolation: () => {} }))
 vi.mock("../../utils/windowOptions", () => ({ outputOptions: {} }))
 vi.mock("../OutputHelper", () => ({ OutputHelper: h.helper }))
-vi.mock("./MediaLayers", () => ({ MediaLayers: {} }))
+vi.mock("./MediaLayers", () => ({ MediaLayers: { removeOutput: () => {} } }))
 vi.mock("./OutputAlwaysOnTop", () => ({ setOutputAlwaysOnTop: () => {}, useOutputPanel: () => false }))
-vi.mock("./OutputPresenter", () => ({ OutputPresenter: { isPresenting: () => h.isOn } }))
-vi.mock("./OutputVisibility", () => ({ OutputVisibility: {} }))
+vi.mock("./OutputPresenter", () => ({ OutputPresenter: { isPresenting: () => h.isOn, stop: () => {} } }))
+vi.mock("./OutputVisibility", () => ({ OutputVisibility: { updateProjection: () => {} } }))
 vi.mock("./ProjectionWindows", () => ({ ProjectionWindows: { isActive: () => h.isOn, targets: (id: string) => [`${id}#p1`, `${id}#p2`], refreshRate: () => 60 } }))
 
 import { OutputBounds } from "./OutputBounds"
@@ -158,4 +160,13 @@ describe("tamanho dos quadros de uma saída panorâmica", () => {
         await resize(changes.sobreposição, "plain")
         expect(await sizes("plain")).toEqual({ page: projection!.canvas, frame: projection!.canvas })
     })
+})
+
+it("uma página que o sistema fechou já está no lugar quando createOutput termina", async () => {
+    await create(pano)
+    const { window } = h.outputs.pano
+    window.destroy()
+    await OutputLifecycle.createOutput(pano)
+    expect(h.outputs.pano.window).not.toBe(window)
+    expect(h.outputs.pano.window.isDestroyed()).toBe(false)
 })

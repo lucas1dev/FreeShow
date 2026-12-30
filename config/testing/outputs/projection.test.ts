@@ -283,6 +283,41 @@ for (const [name, place] of Object.entries(ordinary)) {
     })
 }
 
+test("the projectors have a picture again after quitting was cancelled", async () => {
+    test.setTimeout(120_000)
+    const projection = createProjection()
+    app = await App.launch([{ id: "pano", name: "Panoramic", ...projection.canvas, fps: 60, style: "halves", fields: { omt: false, projection } }], styles, { FS_PROJECTION_WINDOWED: "1" })
+    const main = await mainPage()
+    const popup = main.locator(".popup")
+    const button = (text: string) => main.getByRole("button", { name: text })
+    const showsPicture = () => waitFor("the picture on both projectors", 20_000, () => projectorsShow([[[100, 540], RED]], [[[1800, 540], GREEN]]))
+    const turnOn = async () => {
+        await button("Turn on projectors").click()
+        await showsPicture()
+        await expect(main.locator("#output_window_button")).toHaveClass(/\bon\b/)
+    }
+    await waitFor("the output", 20_000, async () => !!(await offscreenWindow()))
+
+    await main.locator('button[data-title^="Settings"]').click()
+    await button("Other").first().click()
+    await main.getByRole("switch").filter({ hasText: "Enable close confirmation popup" }).click()
+    await button("Outputs").first().click()
+    await turnOn()
+    await popup.getByText("Keep").click()
+
+    // closes every other window, also the one that renders the output
+    await app.app.evaluate(({ app }) => void setTimeout(() => app.quit()))
+    await expect(popup).toContainText("Are you sure you want to quit?")
+    await waitFor("only the main window", 5_000, async () => (await windowCount()) === 1)
+    await popup.getByText("Cancel").click()
+
+    await turnOn()
+    await popup.getByText("Go back now").click()
+    await waitFor("the projector windows to close", 5_000, async () => !(await readProjectors([])).length)
+    await expect(main.locator("#output_window_button")).toHaveClass(/\boff\b/)
+    await turnOn()
+})
+
 async function mainPage(): Promise<Page> {
     let page: Page | undefined
     await waitFor("the main window", 30_000, async () => {

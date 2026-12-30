@@ -15,11 +15,7 @@ export class OutputVisibility {
 
         // list order decides stacking; offscreen outputs are created first (awaited) so displayed ones can join their render
         const rendersOffscreen = (o: Output) => !!(o.ndi || o.omt || o.webrtc || o.rtmp || o.blackmagic || o.invisible)
-        const needsWindow = (o: Output & { id: string }) => {
-            const win = OutputHelper.getOutput(o.id)?.window
-            return !win || win.isDestroyed()
-        }
-        for (const output of data.outputs.filter(needsWindow).filter(rendersOffscreen)) {
+        for (const output of data.outputs.filter((o) => !this.hasWindow(o.id)).filter(rendersOffscreen)) {
             await OutputHelper.Lifecycle.createOutput(output)
         }
 
@@ -33,16 +29,20 @@ export class OutputVisibility {
         toApp(OUTPUT, { channel: "OUTPUT_STATE", data: newStates })
     }
 
+    /** the system can close it while the output stays registered, as when quitting is cancelled */
+    private static hasWindow(id: string): boolean {
+        const window = OutputHelper.getOutput(id)?.window
+        return !!window && !window.isDestroyed()
+    }
+
     static toggleOutput(output: Output & { id: string }, state: boolean, autoStartup?: boolean, autoPosition?: boolean, force?: boolean) {
         if (!output?.id) return false
 
-        let window: BrowserWindow = OutputHelper.getOutput(output.id)?.window
-
-        if (!window || window.isDestroyed()) {
+        if (!this.hasWindow(output.id)) {
             OutputHelper.Lifecycle.createOutput(output)
-            window = OutputHelper.getOutput(output.id)?.window
-            if (!window || window.isDestroyed()) return false
+            if (!this.hasWindow(output.id)) return false
         }
+        const window: BrowserWindow = OutputHelper.getOutput(output.id).window
 
         if (output.invisible) {
             OutputHelper.setOutput(output.id, { ...OutputHelper.getOutput(output.id), invisible: true })
@@ -103,8 +103,11 @@ export class OutputVisibility {
     }
 
     /** from the settings: the projectors go back to how they were unless the operator confirms the picture */
-    static tryProjection({ id, config }: { id: string; config: ProjectionConfig }) {
-        if (OutputHelper.getOutput(id) && ProjectionWindows.tryOut(id, config, () => this.revertProjection(id))) {
+    static async tryProjection({ id, config, output }: { id: string; config: ProjectionConfig; output?: Output }) {
+        // without the page of the output, the projectors would be on and black
+        if (!this.hasWindow(id) && output) await OutputHelper.Lifecycle.createOutput({ ...output, id })
+
+        if (this.hasWindow(id) && ProjectionWindows.tryOut(id, config, () => this.revertProjection(id))) {
             this.sendProjectionState(id)
             return
         }

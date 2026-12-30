@@ -5,7 +5,7 @@ import { applyLayout, createProjection, setScreen, type DisplayInfo, type Projec
 // The rules of projectors that are on, with fake windows and displays. The real ones are in config/testing/outputs/projection.test.ts
 
 // stack: the open windows, the one in front last
-const h = vi.hoisted(() => ({ displays: [] as any[], operator: 1, sent: [] as { channel: string; data: any }[], outputs: {} as { [id: string]: any }, stack: [] as any[] }))
+const h = vi.hoisted(() => ({ displays: [] as any[], operator: 1, sent: [] as { channel: string; data: any }[], outputs: {} as { [id: string]: any }, stack: [] as any[], createOutput: vi.fn() }))
 
 vi.mock("electron", () => {
     class BrowserWindow {
@@ -45,7 +45,7 @@ vi.mock("../..", () => {
 })
 vi.mock("../../capture/CaptureHelper", () => ({ CaptureHelper: { MAX_CONFIGURABLE_FPS: 60, updateRenderRate: () => {} } }))
 vi.mock("../../utils/windowOptions", () => ({ outputOptions: {} }))
-vi.mock("../OutputHelper", () => ({ OutputHelper: { getOutput: (id: string) => h.outputs[id], setOutput: () => {}, Bounds: { updateBounds: () => {} }, Lifecycle: { requestRepaint: () => {} } } }))
+vi.mock("../OutputHelper", () => ({ OutputHelper: { getOutput: (id: string) => h.outputs[id], setOutput: () => {}, Bounds: { updateBounds: () => {} }, Lifecycle: { requestRepaint: () => {}, createOutput: h.createOutput } } }))
 vi.mock("./OutputAlwaysOnTop", () => ({ setOutputAlwaysOnTop: () => {}, useOutputPanel: () => false }))
 vi.mock("./OutputBounds", () => ({ OutputBounds: { disableWindowMoveListener: () => {}, updateBounds: () => {} } }))
 vi.mock("./OutputPresenter", () => ({ OutputPresenter: { connect: () => {}, disconnect: () => {}, resetWorker: () => {} } }))
@@ -54,7 +54,7 @@ vi.mock("./RenderGroups", () => ({ RenderGroups: { rendererOf: () => "" } }))
 import { OutputVisibility } from "./OutputVisibility"
 import { ProjectionWindows } from "./ProjectionWindows"
 
-const connect = (...ids: number[]) => (h.displays = ids.map((id) => ({ id, label: "ZH521", internal: id === 1, scaleFactor: 1, displayFrequency: 60, bounds: { x: id * 2000, y: 0, width: 1920, height: 1080 } })))
+const connect = (...ids: number[]) => (h.displays = ids.map((id) => ({ id, label: "ZH521", internal: id === 1, scaleFactor: 1, displayFrequency: 60, bounds: { x: id * 2000, y: 0, width: 1920, height: 1080 }, workArea: { x: id * 2000, y: 0, width: 1920, height: 1080 } })))
 const display = (id: number): DisplayInfo => ({ id: String(id), label: "ZH521", scaleFactor: 1, frequency: 60, bounds: { x: id * 2000, y: 0, width: 1920, height: 1080 } })
 const config = setScreen(setScreen(createProjection(), "p1", display(2)), "p2", display(3))
 
@@ -224,6 +224,63 @@ describe("pergunta depois de ligar ou de trocar as telas", () => {
         projectors()[0].destroy()
         vi.advanceTimersByTime(15_000)
         expect(reverted()).toEqual([{ id: "pano", config }])
+    })
+})
+
+describe("sem a página da saída, que o sistema também fecha", () => {
+    const output = { name: "Pano", enabled: true, invisible: true, bounds: { x: 0, y: 0, ...config.canvas }, projection: config } as any
+    const losses = {
+        fechada: () => h.outputs.pano.window.destroy(),
+        "que nunca existiu": () => void delete h.outputs.pano
+    }
+
+    beforeEach(() => {
+        closeWindows()
+        h.sent.length = 0
+        h.createOutput.mockReset()
+    })
+
+    for (const [name, lose] of Object.entries(losses)) {
+        it(`${name}: Ligar projetores a cria de novo antes de abrir as janelas`, async () => {
+            lose()
+            h.createOutput.mockImplementation(async (created: any) => {
+                expect(ProjectionWindows.hasWindows("pano")).toBe(false)
+                await Promise.resolve()
+                h.outputs[created.id] = { window: new BrowserWindow({}) }
+            })
+            await OutputVisibility.tryProjection({ id: "pano", config, output })
+            expect(h.createOutput.mock.calls).toEqual([[{ ...output, id: "pano" }]])
+            expect(lastState()).toEqual({ id: "pano", active: true, displays: { p1: "2", p2: "3" }, config })
+
+            OutputVisibility.revertProjection("pano")
+            expect(lastState()).toEqual({ id: "pano", active: false })
+        })
+
+        it(`${name}, e não foi possível criar: recusa, sem dizer que está ligado`, async () => {
+            lose()
+            await OutputVisibility.tryProjection({ id: "pano", config, output })
+            expect(h.createOutput).toHaveBeenCalledTimes(1)
+            expect(h.sent).toEqual([
+                { channel: "PROJECTION_REVERTED", data: { id: "pano", config: null } },
+                { channel: "OUTPUT_STATE", data: [{ id: "pano", active: false }] },
+                { channel: "ALERT", data: "projection.error_displays" }
+            ])
+            expect(ProjectionWindows.hasWindows("pano")).toBe(false)
+        })
+    }
+
+    it("criar a saída de novo não liga projetores simulados, que não têm tela escolhida", () => {
+        vi.stubEnv("FS_PROJECTION_WINDOWED", "1")
+        setValue(createProjection())
+        vi.unstubAllEnvs()
+        expect(ProjectionWindows.hasWindows("pano")).toBe(false)
+        expect(lastState()).toEqual({ id: "pano", active: false })
+    })
+
+    it("com a página no lugar, não cria outra", async () => {
+        await OutputVisibility.tryProjection({ id: "pano", config, output })
+        expect(h.createOutput).not.toHaveBeenCalled()
+        expect(lastState()).toMatchObject({ active: true })
     })
 })
 

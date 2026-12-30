@@ -76,7 +76,8 @@ export function applyProjection(outputId: string) {
 
 /** turns the projectors on, or changes their displays, and asks if the picture appeared. The main process counts the time */
 export function startProjection(outputId: string, config: ProjectionConfig) {
-    send(OUTPUT, ["PROJECTION_START"], { id: outputId, config })
+    // the whole output, in case its window has to be made again
+    send(OUTPUT, ["PROJECTION_START"], { id: outputId, config, output: { ...get(outputs)[outputId], id: outputId } })
     popupData.set({ outputId, popupTitle: "projection.confirm_title" })
     activePopup.set("confirm_projection")
 }

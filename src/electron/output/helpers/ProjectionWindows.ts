@@ -68,9 +68,9 @@ export class ProjectionWindows {
         return this.hasWindows(outputId)
     }
 
-    /** ignored when it has a problem, or takes a projector to another display, which only `tryOut` does */
+    /** ignored when nothing is on, it has a problem, or takes a projector to another display, which only `tryOut` does */
     static update(outputId: string, config: ProjectionConfig) {
-        if (!changesDisplay(config, this.displaysInUse(outputId))) this.change(outputId, config)
+        if (this.hasWindows(outputId) && !changesDisplay(config, this.displaysInUse(outputId))) this.change(outputId, config)
     }
 
     /** turns on or changes the projectors until `confirm`; `onTimeout` should call `revert`. false: refused, nothing changed */

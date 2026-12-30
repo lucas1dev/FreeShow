@@ -64,7 +64,7 @@ describe("mudanças que os projetores ignoraram", () => {
         h.sent.length = 0
 
         applyProjection("pano")
-        expect(h.sent.find((a) => a.channel === "PROJECTION_START")?.data).toEqual({ id: "pano", config: saved() })
+        expect(h.sent.find((a) => a.channel === "PROJECTION_START")?.data).toEqual({ id: "pano", config: saved(), output: { ...get(outputs).pano, id: "pano" } })
         expect(get(activePopup)).toBe("confirm_projection")
     })
 
