@@ -1,12 +1,13 @@
 <script lang="ts">
     import { slide } from "svelte/transition"
-    import { activeEdit, activePage, activeProfile, activeProject, activeShow, cloudUsers, dictionary, drawSettings, drawTool, os, outputDisplay, outputs, paintCache, profiles, saved, settingsTab, shows } from "../../stores"
+    import { activeEdit, activePage, activeProfile, activeProject, activeShow, cloudUsers, dictionary, drawSettings, drawTool, os, outputDisplay, outputs, paintCache, presentationStopped, profiles, saved, settingsTab, shows } from "../../stores"
     import { getCloudUsers } from "../../utils/cloudSync"
     import { translateText } from "../../utils/language"
     import { DEFAULT_DISPLAY_NAME } from "../../utils/SocketHelper"
     import { settingsTabs } from "../../values/tabs"
     import Icon from "../helpers/Icon.svelte"
-    import { isDisplayOutput, toggleOutputs } from "../helpers/output"
+    import { isDisplayOutput } from "../helpers/output"
+    import { togglePresenting, turnOffOutputs } from "../helpers/presentation"
     import T from "../helpers/T.svelte"
     import Button from "../inputs/Button.svelte"
     import TopButton from "../inputs/TopButton.svelte"
@@ -21,32 +22,35 @@
     $: editDisabled = $activeEdit.id && ($activeEdit.type || "show") !== "show" ? false : $activeShow && ($activeShow?.type || "show") === "show" ? isLocked : $activeShow?.type === "pdf" || !$activeShow?.id
     $: physicalOutputWindows = Object.values($outputs).filter((a) => a.enabled && isDisplayOutput(a))
 
-    let confirm = false
+    // stopped, the outputs are still on, with only their background; the desktop shows after they are turned off
+    $: isPresenting = $outputDisplay && !$presentationStopped
+
+    let confirm: "stop" | "off" | "" = ""
     let disableClick = false
     let cancelConfirmTimeout: NodeJS.Timeout | null = null
     function toggleOutput(e: any) {
-        if (cancelConfirmTimeout) clearTimeout(cancelConfirmTimeout)
-
         const forceKey = e.ctrlKey || e.metaKey
 
-        if (!$outputDisplay || confirm) {
-            if (confirm) {
-                // prevent displaying just after close
-                disableClick = true
-                setTimeout(() => (disableClick = false), 800)
-            }
+        if (!isPresenting) togglePresenting({ force: forceKey })
+        else if (!forceKey || confirm === "stop") askTwice("stop", togglePresenting)
+    }
 
-            confirm = false
-            toggleOutputs(null, { force: forceKey })
+    // what the audience sees changes at the second click
+    function askTwice(button: "stop" | "off", run: () => void) {
+        if (cancelConfirmTimeout) clearTimeout(cancelConfirmTimeout)
+
+        if (confirm === button) {
+            // prevent displaying just after close
+            disableClick = true
+            setTimeout(() => (disableClick = false), 800)
+
+            confirm = ""
+            run()
             return
         }
 
-        if (forceKey) return
-
-        confirm = true
-        cancelConfirmTimeout = setTimeout(() => {
-            confirm = false
-        }, 1800)
+        confirm = button
+        cancelConfirmTimeout = setTimeout(() => (confirm = ""), 1800)
     }
 
     function openOutputSettings() {
@@ -135,9 +139,19 @@
                 </div>
             {/if}
         </MaterialButton> -->
-        <Button id="output_window_button" title={translateText(`menu.${$outputDisplay ? (confirm ? "again_confirm" : "_title_display_stop") : "_title_display"} [Ctrl+O]`, $dictionary)} style={$outputDisplay || disableClick ? "" : "border-bottom: 2px solid var(--secondary);"} on:click={toggleOutput} class="context #output display {$outputDisplay ? 'on' : 'off'}" red={$outputDisplay} disabled={noPhysicalOutputWindows}>
-            {#if $outputDisplay}
-                {#if confirm}
+        <!-- always there, or the other buttons would move under the pointer -->
+        <Button id="output_off_button" title={translateText(`menu.${confirm === "off" ? "again_confirm" : "_title_display_off"}`, $dictionary)} on:click={() => askTwice("off", turnOffOutputs)} class="display" red={$outputDisplay && $presentationStopped} disabled={!$outputDisplay || disableClick}>
+            <Icon id={confirm === "off" ? "close" : "power"} size={1.6} white />
+
+            {#if $outputDisplay && confirm === "off"}
+                <div class="click_again" transition:slide>
+                    <T id="menu.again_confirm" />
+                </div>
+            {/if}
+        </Button>
+        <Button id="output_window_button" title={translateText(`menu.${isPresenting ? (confirm === "stop" ? "again_confirm" : "_title_display_stop") : "_title_display"} [Ctrl+O]`, $dictionary)} style={isPresenting || disableClick ? "" : "border-bottom: 2px solid var(--secondary);"} on:click={toggleOutput} class="context #output display {isPresenting ? 'on' : 'off'}" red={isPresenting} disabled={noPhysicalOutputWindows}>
+            {#if isPresenting}
+                {#if confirm === "stop"}
                     <Icon id="close" size={1.6} white />
                 {:else}
                     <Icon id="cancelDisplay" size={1.6} white />
@@ -146,7 +160,7 @@
                 <Icon id="outputs" size={1.6} white />
             {/if}
 
-            {#if $outputDisplay && confirm}
+            {#if isPresenting && confirm === "stop"}
                 <div class="click_again" transition:slide>
                     <T id="menu.again_confirm" />
                 </div>

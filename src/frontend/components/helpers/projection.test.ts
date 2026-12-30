@@ -15,7 +15,7 @@ vi.mock("./array", () => ({ clone: structuredClone }))
 vi.mock("./output", () => ({ getCurrentStyle: () => ({}), isDisplayOutput: (a: any) => !a.invisible || !!a.projection?.enabled }))
 
 import { activePopup, outputDisplay, outputs, outputState, projectionDisplays, saved as isSaved, styles } from "../../stores"
-import { adjustProjection, applyProjection, closeDeletedPanoramics, inAdjustFrame, keepCanvasSize, keepDisplayButton, keepUnsaved, onlyProjectionChanged, projectionReverted, projectionsTaken, saveProjection, setupFor, sharedDisplayWarnings, unappliedNotice, withLatestConfig } from "./projection"
+import { adjustProjection, applyProjection, closeDeletedOutputs, inAdjustFrame, keepCanvasSize, keepDisplayButton, keepUnsaved, onlyProjectionChanged, projectionReverted, projectionsTaken, saveProjection, setupFor, sharedDisplayWarnings, unappliedNotice, withLatestConfig } from "./projection"
 
 const display = (id: number): DisplayInfo => ({ id: String(id), label: "ZH521", scaleFactor: 1, frequency: 60, bounds: { x: id * 2000, y: 0, width: 1920, height: 1080 } })
 const config = setScreen(setScreen(createProjection(), "p1", display(2)), "p2", display(3))
@@ -296,16 +296,18 @@ describe("botão da barra superior", () => {
         expect(get(outputDisplay)).toBe(false)
     })
 
-    it("sem uma panorâmica ativa, a regra é a de antes (receivers.ts)", () => {
+    it("também só com saídas comuns: nunca desligado com uma tela ainda projetando", () => {
         states(false, false)
         const { pano } = get(outputs)
         for (const others of [{}, { pano: { ...pano, enabled: false } }]) {
             outputs.set({ ...others, primary, second: primary })
-            outputState.set([
-                { id: "primary", active: true },
-                { id: "second", active: false }
-            ])
-            expect(get(outputDisplay)).toBe(false)
+            for (const active of [true, false]) {
+                outputState.set([
+                    { id: "primary", active },
+                    { id: "second", active: false }
+                ])
+                expect(get(outputDisplay)).toBe(active)
+            }
         }
     })
 })
@@ -347,8 +349,8 @@ it("o palco nunca fica panorâmico, mesmo se pedirem", () => {
     expect(setupFor("stage", { localType: "", networkType: "ndi" })).toEqual({ localType: "", networkType: "ndi" })
 })
 
-describe("saída panorâmica que sai da lista", () => {
-    beforeAll(() => closeDeletedPanoramics())
+describe("saída que sai da lista", () => {
+    beforeAll(() => closeDeletedOutputs())
 
     const plain = { enabled: true, active: true, name: "Primary", bounds: { x: 0, y: 0, width: 1920, height: 1080 } } as any
     // as history does: the same object, changed
@@ -359,14 +361,18 @@ describe("saída panorâmica que sai da lista", () => {
         restore("primary", plain)
         remove("pano")
         remove("primary")
-        expect(h.sent).toEqual([{ channel: "REMOVE", data: { id: "pano" } }])
+        expect(h.sent).toEqual([
+            { channel: "REMOVE", data: { id: "pano" } },
+            { channel: "REMOVE", data: { id: "primary" } }
+        ])
     })
 
-    it("várias de uma vez, também uma desativada; as comuns ficam como eram", () => {
+    it("várias de uma vez, também uma desativada", () => {
         const { pano } = get(outputs)
         outputs.set({ pano, second: { ...pano, enabled: false }, primary: plain })
         remove("primary", "pano", "second")
         expect(h.sent.map((a) => [a.channel, a.data.id])).toEqual([
+            ["REMOVE", "primary"],
             ["REMOVE", "pano"],
             ["REMOVE", "second"]
         ])
@@ -387,6 +393,19 @@ describe("saída panorâmica que sai da lista", () => {
     it("o botão da barra superior deixa de dizer que está ligado", () => {
         restore("primary", plain)
         expect(get(outputDisplay)).toBe(true)
+        remove("pano")
+        expect(get(outputDisplay)).toBe(false)
+    })
+
+    it("uma excluída ou desativada não deixa estado: ligada de novo, começa desligada", () => {
+        restore("primary", plain)
+        outputState.set([
+            { id: "pano", active: true },
+            { id: "primary", active: true }
+        ])
+        outputs.update((a) => ({ ...a, primary: { ...plain, enabled: false } }))
+        expect(get(outputState).map((a) => a.id)).toEqual(["pano"])
+        restore("primary", plain)
         remove("pano")
         expect(get(outputDisplay)).toBe(false)
     })

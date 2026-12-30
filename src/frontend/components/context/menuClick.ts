@@ -62,6 +62,7 @@ import {
     overlays,
     playerVideos,
     popupData,
+    presentationStopped,
     previousShow,
     profiles,
     projects,
@@ -883,7 +884,10 @@ const clickActions = {
     },
 
     // output
-    force_output: () => toggleOutputs(null, { force: true }),
+    force_output: () => {
+        presentationStopped.set(false)
+        toggleOutputs(null, { force: true })
+    },
     align_with_screen: () => send(OUTPUT, ["ALIGN_WITH_SCREEN"]),
     choose_screen: () => {
         popupData.set({ activateOutput: true })

@@ -15,8 +15,8 @@ test("a panoramic output is drawn by two projectors", async () => {
     const main = await mainPage()
     const button = main.locator("#output_window_button")
     const turnOff = async () => {
-        await button.click()
-        await button.click() // the first click only asks
+        await main.locator("#output_off_button").click()
+        await main.locator("#output_off_button").click() // the first click only asks
     }
     const showsHalves = () => projectorsShow([[[100, 540], RED]], [[[1800, 540], GREEN]])
     await waitFor("the output", 20_000, async () => !!(await offscreenWindow()))
@@ -147,8 +147,8 @@ for (const [name, place] of Object.entries(ordinary)) {
             expect(await primaryState(app)).toBe(isAccepted)
         }
         const turnOff = async () => {
-            await topBar.click()
-            await topBar.click() // the first click only asks
+            await main.locator("#output_off_button").click()
+            await main.locator("#output_off_button").click() // the first click only asks
             await waitFor("the projector windows to close", 5_000, async () => (await windowCount()) === windowsWhenOff)
             await expect(topBar).toHaveClass(/\boff\b/)
             expect(await primaryState(app)).toBe(false)

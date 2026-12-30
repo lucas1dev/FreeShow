@@ -310,6 +310,7 @@
         "_title_settings": "Settings",
         "_title_display": "Present",
         "_title_display_stop": "Stop presentation",
+        "_title_display_off": "Turn off projection",
         "again_confirm": "Click again to confirm"
     },
     "empty": {

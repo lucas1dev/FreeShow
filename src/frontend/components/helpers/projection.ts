@@ -244,38 +244,34 @@ export function keepUnsaved() {
 /// DELETED ///
 
 /**
- * From now on, a panoramic output that leaves the store (deleted, or its creation undone) is closed in the main process too:
- * its projectors would have no button left. Other outputs are only closed when disabled. Once, in the main window.
+ * From now on, an output that leaves the store (deleted, or its creation undone) is closed in the main process too: a window that was on
+ * would go on showing the content of the other outputs, with no button left to turn it off. Once, in the main window.
  */
-export function closeDeletedPanoramics() {
-    let panoramics: string[] = []
+export function closeDeletedOutputs() {
+    let known: string[] = []
     outputs.subscribe((a) => {
-        panoramics.filter((id) => !a[id]).forEach((id) => send(OUTPUT, ["REMOVE"], { id }))
-        panoramics = Object.keys(a).filter((id) => a[id].projection?.enabled)
+        known.filter((id) => !a[id]).forEach((id) => send(OUTPUT, ["REMOVE"], { id }))
+        known = Object.keys(a)
+
+        // nor does the state of a closed window say anything about the next one
+        if (get(outputState).some(({ id }) => !a[id]?.enabled)) outputState.update((states) => states.filter(({ id }) => a[id]?.enabled))
     })
 }
 
 /// OTHER OUTPUTS ///
 
 /**
- * From now on, while a panoramic output is enabled, the on/off button of the top bar is "on" as long as any output is on:
- * one press always turns all of them off. Without one, only the rule in receivers.ts (OUTPUT_STATE) counts. Once, in the main window.
+ * From now on, the on/off button of the top bar is "on" as long as any output is on: it never says off with a picture still on a screen,
+ * and one press always reaches all of them. Once, in the main window.
  */
 export function keepDisplayButton() {
     outputs.subscribe(updateDisplayButton)
     outputState.subscribe(updateDisplayButton)
 }
 
-let hadPanoramic = false
 function updateDisplayButton() {
-    const displayed = Object.entries(get(outputs)).filter(([_, a]) => a.enabled && isDisplayOutput(a))
-    const hasPanoramic = displayed.some(([_, a]) => a.projection?.enabled)
-    // once more after the last one is gone: it may have been the only output that was on
-    if (!hasPanoramic && !hadPanoramic) return
-    hadPanoramic = hasPanoramic
-
     const isOn = (id: string) => get(outputState).find((a) => a.id === id)?.active === true
-    outputDisplay.set(displayed.some(([id]) => isOn(id)))
+    outputDisplay.set(Object.entries(get(outputs)).some(([id, a]) => a.enabled && isDisplayOutput(a) && isOn(id)))
 }
 
 /** other enabled outputs on the display of a projector; only a warning, it can be on purpose */

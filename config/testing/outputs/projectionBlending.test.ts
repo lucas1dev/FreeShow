@@ -374,8 +374,8 @@ test("the seam is adjusted in the settings while the projectors show it", async 
     })
 
     await test.step("projectors that are off have nothing to compare", async () => {
-        await main.locator("#output_window_button").click()
-        await main.locator("#output_window_button").click() // the first click only asks
+        await main.locator("#output_off_button").click()
+        await main.locator("#output_off_button").click() // the first click only asks
         await expect(button("View without blending")).toBeDisabled()
         await main.locator("#output_window_button").click()
         await expect(button("View without blending")).toBeEnabled()

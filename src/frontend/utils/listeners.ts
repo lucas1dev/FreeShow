@@ -4,7 +4,8 @@ import { AudioPlayer } from "../audio/audioPlayer"
 import { midiInListen } from "../components/actions/midi"
 import { hidInListen } from "../components/actions/hid"
 import { getAllActiveOutputIds, getAllNormalOutputs, updateSyncedOutputs } from "../components/helpers/output"
-import { closeDeletedPanoramics, keepCanvasSize, keepDisplayButton, keepUnsaved, onlyProjectionChanged } from "../components/helpers/projection"
+import { keepStandby } from "../components/helpers/presentation"
+import { closeDeletedOutputs, keepCanvasSize, keepDisplayButton, keepUnsaved, onlyProjectionChanged } from "../components/helpers/projection"
 import { keepPatternInSettings } from "../components/helpers/projectionPatterns"
 import { loadShows } from "../components/helpers/setShow"
 import { getShowCacheId, syncCachedShows, updateCachedShow, updateCachedShows, updateShowsList } from "../components/helpers/show"
@@ -54,6 +55,7 @@ import {
     slideTimelineSpeedMultiplier,
     special,
     stageShows,
+    standbyOutputs,
     styles,
     syncedOutputs,
     templateCategories,
@@ -195,7 +197,8 @@ export function storeSubscriber() {
     keepUnsaved()
     keepCanvasSize()
     keepDisplayButton()
-    closeDeletedPanoramics()
+    closeDeletedOutputs()
+    keepStandby()
     keepPatternInSettings()
 
     outputs.subscribe(async (data) => {
@@ -410,6 +413,9 @@ export function storeSubscriber() {
     livePrepare.subscribe((a) => {
         send(OUTPUT, ["LIVE_PREPARE"], a)
     })
+    standbyOutputs.subscribe((a) => {
+        send(OUTPUT, ["STANDBY"], a)
+    })
 
     //
 
@@ -513,7 +519,8 @@ const initalOutputData = {
     CUSTOM_CREDITS: "customMessageCredits",
 
     // received by Output
-    VOLUME: "volume"
+    VOLUME: "volume",
+    STANDBY: "standbyOutputs"
 }
 
 export function sendInitialOutputData() {

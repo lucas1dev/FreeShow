@@ -272,8 +272,8 @@ test("a test pattern goes over the content, and ends in every visible way", asyn
         await step("Verification").click()
         await tile("White").click()
         await showWhite()
-        await topBar.click()
-        await topBar.click() // the first click only asks
+        await main.locator("#output_off_button").click()
+        await main.locator("#output_off_button").click() // the first click only asks
         await waitFor("the projectors to close", 5_000, async () => !(await readProjectors([])).length)
         await expect(notice).toHaveCount(0)
         await expect(tile("White")).toBeDisabled()

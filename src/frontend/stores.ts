@@ -141,6 +141,8 @@ export const paintCache: Writable<DrawLine[]> = writable([])
 // OUTPUTS
 export const outputDisplay: Writable<boolean> = writable(false)
 export const outputState: Writable<OutputState[]> = writable([])
+export const presentationStopped: Writable<boolean> = writable(false) // the outputs are on, with only their background
+export const standbyOutputs: Writable<{ [key: string]: boolean }> = writable({}) // the ones that show only their background
 export const projectionDisplays: Writable<ProjectionEnvironment | null> = writable(null) // null until the settings of a panoramic output ask for them
 export const allowPanoramic: Writable<boolean> = writable(false) // for the output being created; not in popupData, which the popup before can clear late
 export const showProjectionSeams: Writable<boolean> = writable(true) // over the previews in the settings only

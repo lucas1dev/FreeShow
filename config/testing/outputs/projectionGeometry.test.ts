@@ -284,8 +284,8 @@ test("corners and mesh are adjusted in the settings while the projector shows it
     })
 
     await test.step("with the projectors off, it is kept for when they are on", async () => {
-        await main.locator("#output_window_button").click()
-        await main.locator("#output_window_button").click() // the first click only asks
+        await main.locator("#output_off_button").click()
+        await main.locator("#output_off_button").click() // the first click only asks
         await waitFor("the projectors to turn off", 5_000, async () => !(await readProjectors([])).length)
         await handle("Point 5-5").click()
         await type("Y (px)", 1000)

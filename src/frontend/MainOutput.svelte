@@ -5,6 +5,7 @@
     import type { Resolution } from "../types/Settings"
     import { getResolution } from "./components/helpers/output"
     import Output from "./components/output/Output.svelte"
+    import OutputStandby from "./components/output/OutputStandby.svelte"
     import OutputPattern from "./components/output/projection/OutputPattern.svelte"
     import { getStyleResolution } from "./components/slide/getStyleResolution"
     import StageLayout from "./components/stage/StageLayout.svelte"
@@ -159,6 +160,8 @@
     {#if $livePrepare[outputId]}
         <div class="blackOverlay" transition:fade></div>
     {/if}
+
+    <OutputStandby {outputId} style={getStyleResolution(resolution, width, height, "fit")} />
 
     {#if $outputs[outputId]?.projection?.enabled}
         <OutputPattern {outputId} />

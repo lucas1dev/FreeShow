@@ -1,7 +1,7 @@
 <script lang="ts">
     import { onDestroy } from "svelte"
     import { OUTPUT } from "../../../../types/Channels"
-    import { capturedOutputs, livePrepare, outputs, outputState, styles } from "../../../stores"
+    import { capturedOutputs, livePrepare, outputs, outputState, standbyOutputs, styles } from "../../../stores"
     import { onStreamFrame } from "../../../utils/streamPort"
     import { send } from "../../../utils/request"
     import { StreamCanvasRenderer } from "../../drawer/live/streamCanvas"
@@ -28,9 +28,10 @@
 
     $: stageOutput = $outputs[outputId]?.stageOutput
 
-    // a captured output's preview is its downscaled readback, so it never decodes the media again
+    // a captured output's preview is its downscaled readback, so it never decodes the media again.
+    // While the presentation is stopped that is only the background, and the preview keeps the content
     $: output = $outputs[outputId]
-    $: captured = !!output && !!$capturedOutputs[outputId]
+    $: captured = !!output && !!$capturedOutputs[outputId] && !$standbyOutputs[outputId]
 
     let previewCanvas: HTMLCanvasElement | null = null
     const renderer = new StreamCanvasRenderer()

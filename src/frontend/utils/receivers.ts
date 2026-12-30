@@ -43,7 +43,6 @@ import {
     metronomeTimer,
     ndiData,
     omtData,
-    outputDisplay,
     outputs,
     outputSlideCache,
     outputState,
@@ -60,6 +59,7 @@ import {
     slideTimelineSpeedMultiplier,
     special,
     stageShows,
+    standbyOutputs,
     styles,
     renderGroups,
     syncedOutputs,
@@ -124,15 +124,8 @@ const receiveOUTPUTasMAIN: any = {
             })
 
             // only enabled ones & shown on a display
-            a = a.filter((state) => get(outputs)[state.id]?.enabled && isDisplayOutput(get(outputs)[state.id]))
-
-            const getVisibleState = [...new Set(a.filter((state) => typeof state.active === "boolean").map((state) => state.active) as boolean[])]
-            // an invisible output only says it is off when its projection ended while it was on
-            const projectionEnded = newStates.some((state) => state.active === false && get(outputs)[state.id]?.invisible)
-            if (getVisibleState.length === 1) outputDisplay.set(getVisibleState[0])
-            else if (!getVisibleState.length && projectionEnded) outputDisplay.set(false)
-
-            return a
+            // the on/off button follows them (keepDisplayButton)
+            return a.filter((state) => get(outputs)[state.id]?.enabled && isDisplayOutput(get(outputs)[state.id]))
         })
     },
     ACTION_MAIN: (a: { id: string }) => runAction(get(actions)[a.id], { source: "remote" }),
@@ -276,7 +269,8 @@ export const receiveOUTPUTasOUTPUT: any = {
     },
 
     COLORBARS: (a: any) => colorbars.set(a),
-    LIVE_PREPARE: (a: any) => livePrepare.set(a)
+    LIVE_PREPARE: (a: any) => livePrepare.set(a),
+    STANDBY: (a: any) => standbyOutputs.set(a)
 }
 
 // NDI

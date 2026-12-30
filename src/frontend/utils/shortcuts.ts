@@ -12,7 +12,8 @@ import { keysToID, sortByName } from "../components/helpers/array"
 import { copy, cut, deleteAction, duplicate, paste, selectAll } from "../components/helpers/clipboard"
 import { history, redo, undo } from "../components/helpers/history"
 import { getExtension, getMedia, getMediaLayerType, getMediaStyle, getMediaType } from "../components/helpers/media"
-import { getFirstActiveOutput, refreshOut, setOutput, startFolderTimer, toggleOutputs } from "../components/helpers/output"
+import { getFirstActiveOutput, refreshOut, setOutput, startFolderTimer } from "../components/helpers/output"
+import { togglePresenting } from "../components/helpers/presentation"
 import { OutputHelper } from "../components/helpers/OutputHelper"
 import { VideoPlayer } from "../components/media/video/videoPlayer"
 import { clearAll, clearBackground, clearSlide } from "../components/output/clear"
@@ -52,7 +53,7 @@ const ctrlKeys = {
             a.main = { ...main, isMuted: !main.isMuted }
             return a
         }),
-    o: () => toggleOutputs(),
+    o: () => togglePresenting(),
     s: () => save(),
     t: () => togglePanels(),
     y: () => redo(),
