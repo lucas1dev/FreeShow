@@ -4,7 +4,7 @@
     import { blockingIssues, projectionIssues } from "../../../../types/Projection"
     import { requestMain } from "../../../IPC/main"
     import { outputs, projectionDisplays } from "../../../stores"
-    import { projectionView, startView, type ProjectionStep } from "../../helpers/projectionPatterns"
+    import { openView, projectionView, type ProjectionStep } from "../../helpers/projectionPatterns"
     import Icon from "../../helpers/Icon.svelte"
     import T from "../../helpers/T.svelte"
     import MaterialButton from "../../inputs/MaterialButton.svelte"
@@ -17,10 +17,7 @@
 
     const steps: ProjectionStep[] = ["screens", "geometry", "blending", "verification"]
 
-    $: startOver(outputId)
-    function startOver(_outputId: string) {
-        projectionView.set(startView())
-    }
+    $: openView(outputId)
 
     $: current = $projectionView.step
     const goTo = (step: ProjectionStep) => projectionView.update((a) => ({ ...a, step }))

@@ -322,6 +322,29 @@ test("the checks go one after the other, each with its pattern, and nothing of i
         await showWhite()
     })
 
+    await test.step("the last check needs a slide of another page: coming back goes on from there, without the pattern", async () => {
+        await main.locator(".tabs").getByText("Panoramic").click()
+        const leave: [string, () => Promise<void>][] = [
+            ["the page Show", () => button("Show").first().click()],
+            ["More options", () => main.locator('button[data-title="More options"]').click()]
+        ]
+        for (const [name, go] of leave) {
+            await go()
+            await expect(step("Verification")).toHaveCount(0)
+            if (name === "the page Show") {
+                await showContent() // the pattern ended
+                await main.locator('button[data-title^="Settings"]').click()
+            } else await go()
+            await expect(step("Verification")).toHaveClass(/isActive/)
+            await isCurrent("Blending")
+            await passed(5)
+        }
+
+        // another panoramic output, or this one after it, would start over: projectionPatterns.test.ts in src
+        await check("Blending").getByRole("button").first().click()
+        await showWhite()
+    })
+
     await test.step("a page of the output that is made again, or loads again, gets the pattern back", async () => {
         const page = () => app.app.evaluate(({ BrowserWindow }, width) => BrowserWindow.getAllWindows().find((window) => window.webContents.isOffscreen() && window.getContentSize()[0] >= width)?.id, projection.canvas.width / 2)
         const hasPattern = () =>

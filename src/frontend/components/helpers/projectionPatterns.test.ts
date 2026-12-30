@@ -12,7 +12,7 @@ vi.mock("../../stores", async () => {
 vi.mock("../../utils/request", () => ({ send: (_id: string, [channel]: string[], data: any) => h.sent.push({ channel, data }) }))
 
 import { activePage, currentOutputSettings, outputState, settingsTab } from "../../stores"
-import { CHECKS, checkFor, keepPatternInSettings, passCheck, patternFor, startView, stopPatterns } from "./projectionPatterns"
+import { CHECKS, checkFor, keepPatternInSettings, openView, passCheck, patternFor, projectionView, startView, stopPatterns } from "./projectionPatterns"
 
 const on = (id: string, pattern?: ProjectionPatternId): OutputState => ({ id, active: true, ...(pattern && { pattern }) })
 const stops = (...ids: string[]) => ids.map((id) => ({ channel: "PROJECTION_PATTERN", data: { id, pattern: null } }))
@@ -42,7 +42,7 @@ describe("padrão de cada etapa e de cada item da lista", () => {
     })
 
     it("o botão do painel usa o que serve para a etapa, e na Verificação o do item atual", () => {
-        const at = (step: any, check: any = "geometry") => patternFor({ ...startView(), step, check })
+        const at = (step: any, check: any = "geometry") => patternFor({ ...startView("pano"), step, check })
         expect([at("screens"), at("geometry"), at("blending")]).toEqual(["grid", "grid", "white"])
         expect(CHECKS.map((a) => at("verification", a.id))).toEqual(["grid", "white", "black", "motion", "white"])
         // the check only counts in its own step
@@ -52,7 +52,7 @@ describe("padrão de cada etapa e de cada item da lista", () => {
 
 describe("Conferido", () => {
     it("marca o item, passa para o próximo e, no último, fica nele", () => {
-        let view = { ...startView(), step: "verification" as const }
+        let view = { ...startView("pano"), step: "verification" as const }
         const visited = CHECKS.map(() => {
             view = passCheck(view) as typeof view
             return view.check
@@ -63,13 +63,30 @@ describe("Conferido", () => {
     })
 
     it("repetir um item já marcado não o marca duas vezes", () => {
-        const again = passCheck({ ...passCheck(startView()), check: "geometry" })
+        const again = passCheck({ ...passCheck(startView("pano")), check: "geometry" })
         expect(again).toMatchObject({ check: "blending", passed: ["geometry"] })
     })
 
     it("começa sem nenhuma marca, também depois de usar", () => {
-        passCheck(startView())
-        expect(startView()).toEqual({ step: "screens", check: "geometry", passed: [] })
+        passCheck(startView("pano"))
+        expect(startView("pano")).toEqual({ outputId: "pano", step: "screens", check: "geometry", passed: [] })
+    })
+})
+
+describe("onde o operador parou", () => {
+    it("a etapa e as marcas ficam ao abrir de novo a mesma saída, e outra começa do início", () => {
+        openView("pano")
+        projectionView.update((a) => ({ ...passCheck(a), step: "verification" }))
+        const left = get(projectionView)
+
+        openView("pano")
+        expect(get(projectionView)).toEqual(left)
+        expect(left).toEqual({ outputId: "pano", step: "verification", check: "blending", passed: ["geometry"] })
+
+        openView("second")
+        expect(get(projectionView)).toEqual(startView("second"))
+        openView("pano")
+        expect(get(projectionView)).toEqual(startView("pano"))
     })
 })
 

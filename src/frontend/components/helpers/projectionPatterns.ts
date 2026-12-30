@@ -10,7 +10,7 @@ import { send } from "../../utils/request"
 export type ProjectionStep = "screens" | "geometry" | "blending" | "verification"
 export type CheckId = "geometry" | "blending" | "black_level" | "sync" | "text"
 /** where the operator is in the settings of one panoramic output; never saved */
-export type ProjectionView = { step: ProjectionStep; check: CheckId; passed: CheckId[] }
+export type ProjectionView = { outputId: string; step: ProjectionStep; check: CheckId; passed: CheckId[] }
 
 /** in this order; without a pattern: needs a real slide */
 export const CHECKS: { id: CheckId; pattern: ProjectionPatternId | null }[] = [
@@ -21,12 +21,17 @@ export const CHECKS: { id: CheckId; pattern: ProjectionPatternId | null }[] = [
     { id: "text", pattern: null }
 ]
 
-export function startView(): ProjectionView {
-    return { step: "screens", check: CHECKS[0].id, passed: [] }
+export function startView(outputId: string): ProjectionView {
+    return { outputId, step: "screens", check: CHECKS[0].id, passed: [] }
 }
 
-/** of the output whose settings are open; also for the panel on the right */
-export const projectionView = writable(startView())
+/** of the last panoramic output whose settings were open; also for the panel on the right */
+export const projectionView = writable(startView(""))
+
+/** goes on where it was left: the last check needs a slide from another page */
+export function openView(outputId: string) {
+    projectionView.update((a) => (a.outputId === outputId ? a : startView(outputId)))
+}
 
 /** null: back to the content */
 export function setPattern(outputId: string, pattern: ProjectionPatternId | null) {

@@ -192,13 +192,9 @@ test("the seam is adjusted in the settings while the projectors show it", async 
     await main.locator("#output_window_button").click()
 
     const { button, step, field, input, type, handle } = blendingControls(main)
-    const openBlending = async () => {
+    const openOutputs = async () => {
         await main.locator('button[data-title^="Settings"]').click()
         await button("Outputs").first().click()
-        // always starts at the first step
-        await expect(main.getByText("Virtual screen: 3552 × 1080 px")).toBeVisible()
-        await expect(step("Verification")).toBeEnabled()
-        await step("Blending").click()
     }
 
     /** the fields, the handles and the light on both projectors say the same */
@@ -243,7 +239,10 @@ test("the seam is adjusted in the settings while the projectors show it", async 
     }, "These changes are not on the projectors yet.")
     const windowIds = () => app.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().map((window) => window.id))
 
-    await openBlending()
+    await openOutputs()
+    await expect(main.getByText("Virtual screen: 3552 × 1080 px")).toBeVisible() // starts at the first step
+    await expect(step("Verification")).toBeEnabled()
+    await step("Blending").click()
     const windows = await windowIds()
     await showsSeam(1632, 1920)
 
@@ -363,7 +362,8 @@ test("the seam is adjusted in the settings while the projectors show it", async 
 
     await test.step("it is all still there after closing the settings", async () => {
         await button("Show").first().click()
-        await openBlending()
+        await openOutputs()
+        await expect(step("Blending")).toHaveClass(/isActive/) // where it was left
         await showsSeam(1680, 1840, 1.8)
     })
 
