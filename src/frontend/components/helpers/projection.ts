@@ -3,13 +3,13 @@
 import { uid } from "uid"
 import { get } from "svelte/store"
 import { OUTPUT } from "../../../types/Channels"
-import type { OutputState } from "../../../types/Output"
-import { canChangeWhileOn, changesDisplay, createProjection, fontSizeRatioFor, physicalOverlap, projectionIssues, type DisplayInfo, type ProjectionConfig, type ProjectionIssue, type Seam, type Size } from "../../../types/Projection"
-import { activePopup, outputs, outputState, popupData, projectionDisplays, styles } from "../../stores"
+import type { Output, Outputs, OutputState } from "../../../types/Output"
+import { canChangeWhileOn, changesDisplay, createProjection, fontSizeRatioFor, physicalOverlap, projectionIssues, type DisplayInfo, type ProjectionConfig, type ProjectionIssue, type ProjectorConfig, type Rect, type Seam, type Size } from "../../../types/Projection"
+import { activePopup, outputDisplay, outputs, outputState, popupData, projectionDisplays, styles } from "../../stores"
 import { translateText } from "../../utils/language"
 import { send } from "../../utils/request"
 import { clone } from "./array"
-import { getCurrentStyle } from "./output"
+import { getCurrentStyle, isDisplayOutput } from "./output"
 
 // P1 and P2 are complementary: where their lines meet on the wall, the light adds up to white
 export const PROJECTOR_COLORS = ["#1FB6D9", "#E04926", "#F2B632", "#5CC46A"]
@@ -97,6 +97,56 @@ function storeProjection(outputId: string, config: ProjectionConfig) {
         a[outputId].projection = config
         return a
     })
+}
+
+/// OTHER OUTPUTS ///
+
+/**
+ * From now on, while a panoramic output is enabled, the on/off button of the top bar is "on" as long as any output is on:
+ * one press always turns all of them off. Without one, only the rule in receivers.ts (OUTPUT_STATE) counts. Once, in the main window.
+ */
+export function keepDisplayButton() {
+    outputs.subscribe(updateDisplayButton)
+    outputState.subscribe(updateDisplayButton)
+}
+
+function updateDisplayButton() {
+    const displayed = Object.entries(get(outputs)).filter(([_, a]) => a.enabled && isDisplayOutput(a))
+    if (!displayed.some(([_, a]) => a.projection?.enabled)) return
+
+    const isOn = (id: string) => get(outputState).find((a) => a.id === id)?.active === true
+    outputDisplay.set(displayed.some(([id]) => isOn(id)))
+}
+
+/** other enabled outputs on the display of a projector; only a warning, it can be on purpose */
+export function sharedDisplayWarnings(outputId: string, { screen }: ProjectorConfig, allOutputs: Outputs, displays: DisplayInfo[]): string[] {
+    const display = displays.find((a) => a.id === screen?.id)
+    if (!display) return []
+
+    return Object.entries(allOutputs).flatMap(([id, output]) => {
+        if (id === outputId || !output.enabled) return []
+
+        const text = translateText("projection.shared_display", null, [output.name])
+        if (output.projection?.enabled) return output.projection.projectors.some((a) => a.screen?.id === display.id) ? [text] : []
+        return !output.invisible && opensOn(output, display, displays) ? [`${text} ${translateText("projection.stays_in_front")}`] : []
+    })
+}
+
+// where the main process puts the window: OutputVisibility.resolveOutputBounds
+function opensOn({ bounds, boundsLocked, screen }: Output, display: DisplayInfo, displays: DisplayInfo[]): boolean {
+    const x = bounds.x + bounds.width / 2
+    const y = bounds.y + bounds.height / 2
+    const hasCenter = ({ bounds: a }: DisplayInfo) => x >= a.x && x < a.x + a.width && y >= a.y && y < a.y + a.height
+
+    if (!boundsLocked && !displays.some(hasCenter)) return screen === display.id
+    // one window can also cover several displays
+    return hasCenter(display) || coveredShare(display.bounds, bounds) > 0.5
+}
+
+function coveredShare(area: Rect, by: Rect): number {
+    const width = Math.min(area.x + area.width, by.x + by.width) - Math.max(area.x, by.x)
+    const height = Math.min(area.y + area.height, by.y + by.height) - Math.max(area.y, by.y)
+    return (Math.max(0, width) * Math.max(0, height)) / (area.width * area.height)
 }
 
 /// SIZE ///

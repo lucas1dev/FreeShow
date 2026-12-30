@@ -7,15 +7,15 @@ const h = vi.hoisted(() => ({ sent: [] as { channel: string; data: any }[] }))
 
 vi.mock("../../stores", async () => {
     const { writable } = await import("svelte/store")
-    return { activePopup: writable(null), outputs: writable({}), outputState: writable([]), popupData: writable({}), projectionDisplays: writable(null), styles: writable({}) }
+    return { activePopup: writable(null), outputDisplay: writable(false), outputs: writable({}), outputState: writable([]), popupData: writable({}), projectionDisplays: writable(null), styles: writable({}) }
 })
-vi.mock("../../utils/language", () => ({ translateText: (text: string) => text }))
+vi.mock("../../utils/language", () => ({ translateText: (text: string, _: any, values: string[] = []) => [text, ...values].join(" ") }))
 vi.mock("../../utils/request", () => ({ send: (_id: string, [channel]: string[], data: any) => h.sent.push({ channel, data }) }))
 vi.mock("./array", () => ({ clone: structuredClone }))
-vi.mock("./output", () => ({ getCurrentStyle: () => ({}) }))
+vi.mock("./output", () => ({ getCurrentStyle: () => ({}), isDisplayOutput: (a: any) => !a.invisible || !!a.projection?.enabled }))
 
-import { activePopup, outputs, outputState, projectionDisplays, styles } from "../../stores"
-import { applyProjection, hasUnappliedChanges, keepCanvasSize, saveProjection } from "./projection"
+import { activePopup, outputDisplay, outputs, outputState, projectionDisplays, styles } from "../../stores"
+import { applyProjection, hasUnappliedChanges, keepCanvasSize, keepDisplayButton, saveProjection, sharedDisplayWarnings } from "./projection"
 
 const display = (id: number): DisplayInfo => ({ id: String(id), label: "ZH521", scaleFactor: 1, frequency: 60, bounds: { x: id * 2000, y: 0, width: 1920, height: 1080 } })
 const config = setScreen(setScreen(createProjection(), "p1", display(2)), "p2", display(3))
@@ -140,5 +140,83 @@ describe("tamanho da saída", () => {
         expect(get(outputs).plain.bounds).toEqual(plain.bounds)
         expect(get(outputs).off.bounds).toEqual(plain.bounds)
         expect(h.sent).toEqual([])
+    })
+})
+
+describe("botão da barra superior", () => {
+    beforeAll(() => keepDisplayButton())
+
+    const primary = { enabled: true, active: true, name: "Primary", bounds: { x: 0, y: 0, width: 1920, height: 1080 } } as any
+    const states = (pano: boolean, other: boolean | "invisible") =>
+        outputState.set([
+            { id: "pano", active: pano },
+            { id: "primary", active: other }
+        ])
+
+    it("com uma panorâmica, está ligado enquanto qualquer saída estiver ligada", () => {
+        outputs.set({ ...get(outputs), primary })
+        for (const [pano, other, on] of [
+            [true, false, true],
+            [false, true, true],
+            [true, true, true],
+            [false, false, false]
+        ]) {
+            states(pano, other)
+            expect(get(outputDisplay)).toBe(on)
+        }
+    })
+
+    it("não conta uma saída desativada, nem uma só de rede", () => {
+        outputs.set({ ...get(outputs), primary })
+        states(false, true)
+        outputs.set({ ...get(outputs), primary: { ...primary, enabled: false } })
+        expect(get(outputDisplay)).toBe(false)
+
+        outputs.set({ ...get(outputs), primary: { ...primary, invisible: true } })
+        states(false, "invisible")
+        expect(get(outputDisplay)).toBe(false)
+    })
+
+    it("sem uma panorâmica ativa, a regra é a de antes (receivers.ts)", () => {
+        states(false, false)
+        const { pano } = get(outputs)
+        for (const others of [{}, { pano: { ...pano, enabled: false } }]) {
+            outputs.set({ ...others, primary, second: primary })
+            outputState.set([
+                { id: "primary", active: true },
+                { id: "second", active: false }
+            ])
+            expect(get(outputDisplay)).toBe(false)
+        }
+    })
+})
+
+describe("outra saída na tela de um projetor", () => {
+    const displays = [1, 2, 3, 4].map(display)
+    const plain = (id: number, fields = {}) => ({ enabled: true, name: "Primary", bounds: display(id).bounds, screen: String(id), ...fields })
+    const warnings = (others: object) => config.projectors.map((projector) => sharedDisplayWarnings("pano", projector, { ...get(outputs), ...others } as any, displays))
+
+    it("avisa junto do projetor, e diz quem fica na frente", () => {
+        expect(warnings({ primary: plain(2) })).toEqual([["projection.shared_display Primary projection.stays_in_front"], []])
+    })
+
+    it("entre duas panorâmicas, ninguém fica sempre na frente", () => {
+        const second = { enabled: true, invisible: true, name: "Pano 2", projection: setScreen(config, "p1", display(4)) }
+        expect(warnings({ second })).toEqual([[], ["projection.shared_display Pano 2"]])
+    })
+
+    it("não avisa por saídas em outra tela, desativadas ou só de rede", () => {
+        expect(warnings({ a: plain(4), b: plain(2, { enabled: false }), c: plain(2, { invisible: true }) })).toEqual([[], []])
+    })
+
+    it("vale onde a janela vai abrir, como no processo principal", () => {
+        // the position says one display, the last choice another
+        expect(warnings({ a: plain(3, { screen: "2" }) })).toEqual([[], [expect.any(String)]])
+        // outside every display: goes to the chosen one, unless its position is locked
+        const outside = { bounds: { x: -9000, y: 0, width: 1920, height: 1080 } }
+        expect(warnings({ a: plain(2, outside) })).toEqual([[expect.any(String)], []])
+        expect(warnings({ a: plain(2, { ...outside, boundsLocked: true }) })).toEqual([[], []])
+        // one window over both projectors
+        expect(warnings({ a: plain(2, { bounds: { x: 4000, y: 0, width: 4100, height: 1080 } }) })).toEqual([[expect.any(String)], [expect.any(String)]])
     })
 })

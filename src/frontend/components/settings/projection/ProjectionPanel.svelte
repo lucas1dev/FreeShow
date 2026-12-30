@@ -2,7 +2,7 @@
     import { blockingIssues, projectionIssues, type ProjectionIssue, type ProjectorConfig } from "../../../../types/Projection"
     import { outputs, projectionDisplays, showProjectionSeams } from "../../../stores"
     import { translateText } from "../../../utils/language"
-    import { PROJECTOR_COLORS, displayDetails, identifyDisplays, issueText, projectorSide, sizeLabel } from "../../helpers/projection"
+    import { PROJECTOR_COLORS, displayDetails, identifyDisplays, issueText, projectorSide, sharedDisplayWarnings, sizeLabel } from "../../helpers/projection"
     import T from "../../helpers/T.svelte"
     import MaterialButton from "../../inputs/MaterialButton.svelte"
     import MaterialToggleSwitch from "../../inputs/MaterialToggleSwitch.svelte"
@@ -20,11 +20,12 @@
         return index < 0 ? `${screen.label} · ${translateText("projection.not_connected")}` : displayDetails(connected[index], index, "size")
     }
 
-    function status({ id, screen }: ProjectorConfig, issues: ProjectionIssue[]): { state: "none" | "ok" | "warning" | "error"; title: string } {
+    function status({ id, screen }: ProjectorConfig, issues: ProjectionIssue[], shared: string[]): { state: "none" | "ok" | "warning" | "error"; title: string } {
         const own = issues.filter((a) => a.projectorId === id)
         const blocking = blockingIssues(own)
         if (blocking.length) return { state: "error", title: issueText(blocking[0].code) }
-        if (own.length) return { state: "warning", title: issueText(own[0].code) }
+        const warnings = [...own.map((a) => issueText(a.code)), ...shared]
+        if (warnings.length) return { state: "warning", title: warnings[0] }
         return screen ? { state: "ok", title: translateText("projection.connected") } : { state: "none", title: "" }
     }
 </script>
@@ -37,7 +38,7 @@
         </div>
 
         {#each projection.projectors as projector, i (projector.id)}
-            {@const { state, title } = status(projector, issues)}
+            {@const { state, title } = status(projector, issues, sharedDisplayWarnings(outputId, projector, $outputs, displays))}
 
             <div class="projector">
                 <b class="tag" style="background-color: {PROJECTOR_COLORS[i]};">{projector.name}</b>

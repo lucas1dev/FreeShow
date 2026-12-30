@@ -167,11 +167,14 @@ export const mainResponses: MainResponses = {
     [ToMain.API]: async (a) => await API_ACTIONS[a.action]?.(a.data),
     [Main.DATA_PATH]: (a) => dataPath.set(a),
     [ToMain.ALERT]: (a) => {
-        alertMessage.set(a || "")
+        const { message, outputId } = typeof a === "object" && a ? a : { message: a || "", outputId: "" }
+        alertMessage.set(message)
 
-        if (a === "error.display") {
+        if (message === "error.display") {
             const outputIds = getActiveOutputs(get(outputs), false, true)
-            currentOutputSettings.set(outputIds[0])
+            // the first one can be a panoramic output, which has no window to place: then open the one that was refused
+            const hasPanoramic = outputIds.some((id) => get(outputs)[id]?.projection?.enabled)
+            currentOutputSettings.set(hasPanoramic ? outputId : outputIds[0])
             popupData.set({ activateOutput: true })
             activePopup.set("choose_screen")
             return

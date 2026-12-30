@@ -112,7 +112,7 @@ export class ProjectionWindows {
         for (const outputId of this.configs.keys()) {
             this.windowsOf(outputId).forEach((a) => this.keepInPlace(a))
             this.updateRenderRate(outputId)
-            OutputVisibility.sendProjectionState(outputId)
+            this.windowsChanged(outputId)
         }
     }
 
@@ -123,6 +123,11 @@ export class ProjectionWindows {
         this.windowsOf(outputId).forEach((a) => this.close(a))
         OutputPresenter.resetWorker()
         this.updateRenderRate(outputId)
+    }
+
+    /** in front of the other outputs, which may use the same display */
+    static raise() {
+        for (const { ready, window } of this.windows.values()) if (ready && !window.isDestroyed()) window.moveTop()
     }
 
     /** on, even while no window is ready yet */
@@ -242,6 +247,7 @@ export class ProjectionWindows {
             if (this.windows.get(targetId) !== projector) return
             this.forget(projector)
             this.updateRenderRate(outputIdOf(targetId))
+            this.windowsChanged(outputIdOf(targetId))
         })
 
         let readyTimer: NodeJS.Timeout | undefined
@@ -273,6 +279,13 @@ export class ProjectionWindows {
                 if (this.isOpen(projector)) window.webContents.reload()
             }, delay)
         })
+    }
+
+    // for changes nobody asked for here
+    private static windowsChanged(outputId: string) {
+        // nothing left to confirm; going back later would turn projectors on or off by itself
+        if (!this.hasWindows(outputId)) this.confirm(outputId)
+        OutputVisibility.sendProjectionState(outputId)
     }
 
     private static close(projector: ProjectorWindow) {

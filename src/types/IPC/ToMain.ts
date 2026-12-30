@@ -44,7 +44,7 @@ export enum ToMain {
     HID_DATA = "HID_DATA"
 }
 export interface ToMainSendPayloads {
-    [ToMain.ALERT]: string
+    [ToMain.ALERT]: string | { message: string; outputId: string }
     [ToMain.TOAST]: string
     [ToMain.MENU]: string
     [ToMain.API]: { action: string; data?: any }

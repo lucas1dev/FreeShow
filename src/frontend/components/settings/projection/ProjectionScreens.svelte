@@ -4,7 +4,7 @@
     import { translateText } from "../../../utils/language"
     import { confirmCustom } from "../../../utils/popup"
     import { toggleOutputs } from "../../helpers/output"
-    import { applyProjection, displayDetails, hasUnappliedChanges, identifyDisplays, issueText, projectionInUse, projectorLabel, saveProjection, sizeLabel, startProjection } from "../../helpers/projection"
+    import { applyProjection, displayDetails, hasUnappliedChanges, identifyDisplays, issueText, projectionInUse, projectorLabel, saveProjection, sharedDisplayWarnings, sizeLabel, startProjection, visibleSeams } from "../../helpers/projection"
     import T from "../../helpers/T.svelte"
     import InputRow from "../../input/InputRow.svelte"
     import Title from "../../input/Title.svelte"
@@ -33,13 +33,14 @@
     // HINT
 
     $: hint = getHint(projection)
-    function getHint({ canvas, projectors, seams }: ProjectionConfig): string {
+    function getHint(projection: ProjectionConfig): string {
+        const { canvas, projectors } = projection
         // the canvas can be 1 px smaller, because its size is even
         const larger = projectors.filter((a) => a.region[crossSize] > canvas[crossSize] + 1).map((a) => a.name)
         if (larger.length) return translateText(cross === "y" ? "projection.unused_height" : "projection.unused_width", null, [larger.join(", ")])
 
         const center = canvas[size] / 2
-        return seams.some((a) => a.start <= center && a.end >= center) ? translateText("projection.seam_at_center") : ""
+        return visibleSeams(projection).some((a) => a.start <= center && a.end >= center) ? translateText("projection.seam_at_center") : ""
     }
 
     // LAYOUT
@@ -52,7 +53,12 @@
     // shows the inputs again with the values in use, when a change is given up
     let resetInputs = 0
 
+    /** an empty patch goes back to the automatic layout */
     async function changeLayout(patch: Parameters<typeof applyLayout>[1]) {
+        const current = { arrangement: projection.arrangement, overlap: projection.overlap, count: projection.projectors.length }
+        const keys = Object.keys(patch)
+        if (keys.length && keys.every((key) => patch[key] === current[key])) return
+
         if (isManual && !isAutoLayout(projection) && !(await confirmCustom(translateText("projection.reset_layout")))) {
             resetInputs++
             return
@@ -123,6 +129,9 @@
 
             {#each issues.filter((a) => a.projectorId === projector.id) as { code }}
                 <p class="issue" class:warning={!blockingIssues([{ code, projectorId: projector.id }]).length}>{issueText(code)}</p>
+            {/each}
+            {#each sharedDisplayWarnings(outputId, projector, $outputs, displays) as warning}
+                <p class="issue warning">{warning}</p>
             {/each}
         </div>
     {/each}

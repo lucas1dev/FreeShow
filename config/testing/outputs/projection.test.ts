@@ -146,10 +146,142 @@ test("a panoramic output is created and turned on from the settings", async () =
     await popup.getByText("Keep").click()
     await expect(popup).toHaveCount(0)
 
-    await button("Turn off projectors").click()
-    await expect(button("Turn on projectors")).toBeVisible()
-    await waitFor("the projector windows to close", 5_000, async () => (await windowCount()) === windowsWhenOff)
+    const field = (label: string) => main.locator(".textfield").filter({ has: main.locator("label", { hasText: label }) })
+    const type = async (label: string, value: number, index = 0) => {
+        await field(label).nth(index).locator("input[type=text]").fill(String(value))
+        await field(label).nth(index).locator("input[type=text]").press("Enter")
+    }
+    const arrange = async (option: string) => {
+        await field("Arrangement").locator("[role=button]").first().click()
+        await main.locator("li[role=option]", { hasText: option }).click()
+    }
+    const adjustEach = () => main.getByRole("switch").filter({ hasText: "Adjust each projector" }).click()
+    const showsCanvas = (width: number, height: number) => expect(main.getByText(`Virtual screen: ${width} × ${height} px`)).toBeVisible()
+    // the picture is only sharp when the page, the frames and the canvas all have the same size
+    const isSharp = async (width: number, height: number, projectors = 2) => {
+        await showsCanvas(width, height)
+        const expected = Array(projectors + 1)
+            .fill(`${width}x${height}`)
+            .join()
+        await waitFor(`${projectors} projectors with ${width} x ${height}`, 10_000, async () => (await pictureSizes()).join() === expected, pictureSizes)
+    }
+
+    await test.step("the frames follow the canvas while the projectors are on", async () => {
+        await isSharp(3552, 1080)
+        await type("Overlap", 200)
+        await isSharp(3640, 1080)
+        await arrange("One above the other")
+        await isSharp(1920, 1960)
+        await arrange("Side by side")
+        await type("Projectors", 3)
+        await isSharp(5360, 1080, 3)
+        await adjustEach()
+        await type("Width", 1700, 2)
+        await isSharp(5140, 956, 3)
+    })
+
+    await test.step("the same arrangement or number again keeps the sizes set by hand", async () => {
+        await arrange("Side by side")
+        await type("Projectors", 3)
+        await main.waitForTimeout(500)
+        await expect(popup).toHaveCount(0)
+        await showsCanvas(5140, 956)
+    })
+
+    await test.step("and after changes made while they are off", async () => {
+        await button("Turn off projectors").click()
+        await expect(button("Turn on projectors")).toBeVisible()
+        await waitFor("the projector windows to close", 5_000, async () => (await windowCount()) === windowsWhenOff)
+
+        await type("Projectors", 2)
+        await popup.getByText("Yes").click()
+        await showsCanvas(3640, 1080)
+        await type("Overlap", 400)
+        await showsCanvas(3440, 1080)
+        await button("Turn on projectors").click()
+        await waitFor("the projector windows", 20_000, async () => (await readProjectors([])).length === 2)
+        await popup.getByText("Keep").click()
+        await isSharp(3440, 1080)
+        await button("Turn off projectors").click()
+        await waitFor("the projector windows to close", 5_000, async () => (await windowCount()) === windowsWhenOff)
+    })
+
+    await test.step("the seam hint needs a seam", async () => {
+        const hint = main.getByText("The center of the picture falls on the seam.")
+        await expect(hint).toBeVisible()
+        await adjustEach()
+        await type("Start", 1920, 1)
+        await expect(main.getByText("It does not overlap the previous projector.")).toBeVisible()
+        await expect(hint).toHaveCount(0)
+    })
 })
+
+// FreeShow always starts with an ordinary output
+const ordinary = {
+    refused: { bounds: { x: 0, y: 0, width: 1000, height: 700 }, boundsLocked: false }, // it would cover the main window
+    accepted: { bounds: { x: 100, y: 100, width: 320, height: 180 }, boundsLocked: true }
+}
+for (const [name, place] of Object.entries(ordinary)) {
+    test(`the top bar button follows the projectors with an ordinary output that is ${name}`, async () => {
+        test.setTimeout(120_000)
+        const projection = createProjection()
+        const primary = { id: "primary", name: "Primary", ...place.bounds, fps: 30, style: "halves", fields: { omt: false, invisible: false, forcedResolution: undefined, ...place } }
+        app = await App.launch([{ id: "pano", name: "Panoramic", ...projection.canvas, fps: 60, style: "halves", fields: { omt: false, projection } }, primary], styles, { FS_PROJECTION_WINDOWED: "1" })
+        const main = await mainPage()
+        const popup = main.locator(".popup")
+        const topBar = main.locator("#output_window_button")
+        const isAccepted = name === "accepted"
+        await waitFor("the outputs", 20_000, async () => !!(await offscreenWindow()) && (await primaryState()) !== null)
+        await app.app.evaluate(({ BrowserWindow }) => {
+            const windows = BrowserWindow.getAllWindows()
+            windows.find((window) => window.isVisible() && !window.webContents.isOffscreen())!.setBounds({ x: 0, y: 0, width: 1000, height: 700 })
+            // on macOS it only counts as covering the main window after it was shown once
+            windows.find((window) => window.getTitle() === "Primary")!.setAlwaysOnTop(true)
+        })
+        const windowsWhenOff = await windowCount()
+
+        const turnedOn = async () => {
+            await waitFor("the picture on both projectors", 20_000, () => projectorsShow([[[100, 540], RED]], [[[1800, 540], GREEN]]))
+            await expect(topBar).toHaveClass(/\bon\b/)
+        }
+        const turnOn = async () => {
+            await topBar.click()
+            if (!isAccepted) {
+                // to choose a screen for the ordinary output, not for the panoramic one
+                await expect(popup.locator(".screen.noClick").locator("..")).toHaveAttribute("style", /width: 1000px/)
+                await main.keyboard.press("Escape")
+                await expect(popup).toHaveCount(0)
+            }
+            await turnedOn()
+            expect(await primaryState()).toBe(isAccepted)
+        }
+        const turnOff = async () => {
+            await topBar.click()
+            await topBar.click() // the first click only asks
+            await waitFor("the projector windows to close", 5_000, async () => (await windowCount()) === windowsWhenOff)
+            await expect(topBar).toHaveClass(/\boff\b/)
+            expect(await primaryState()).toBe(false)
+            await expect(topBar).toBeEnabled()
+        }
+
+        await test.step("on, off, on, off", async () => {
+            await turnOn()
+            await turnOff()
+            await turnOn()
+            await turnOff()
+        })
+
+        await test.step("on from the settings, then off from the top bar", async () => {
+            await main.locator('button[data-title^="Settings"]').click()
+            await main.getByRole("button", { name: "Outputs" }).first().click()
+            await main.locator(".tabs").getByText("Panoramic").click()
+            await main.getByRole("button", { name: "Turn on projectors" }).click()
+            await turnedOn()
+            await popup.getByText("Keep").click()
+            await turnOff()
+        })
+    })
+}
 
 async function mainPage(): Promise<Page> {
     let page: Page | undefined
@@ -174,10 +306,33 @@ function windowCount(): Promise<number> {
     return app!.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length)
 }
 
+/** whether the ordinary output is on; null: no window yet */
+function primaryState(): Promise<boolean | null> {
+    return app!.app.evaluate(({ BrowserWindow }) => {
+        const window = BrowserWindow.getAllWindows().find((window) => window.getTitle() === "Primary")
+        return window ? window.isVisible() && !window.isMinimized() : null
+    })
+}
+
+/** size of the page that renders the output, then of the next frame that each projector page receives */
+function pictureSizes(): Promise<string[]> {
+    return app!.app.evaluate(async ({ BrowserWindow }) => {
+        const windows = BrowserWindow.getAllWindows()
+        const output = windows.find((window) => window.webContents.isOffscreen())!
+        const nextFrame = `new Promise((resolve) => {
+            addEventListener("message", ({ data }) => data?.type === "STREAM_FRAME" && resolve(data.xres + "x" + data.yres))
+            setTimeout(() => resolve("no frame"), 1000)
+        })`
+        const frames = windows.filter((window) => window.isVisible() && window.isAlwaysOnTop()).map((window) => window.webContents.executeJavaScript(nextFrame))
+        output.webContents.send("OUTPUT", { channel: "REPAINT" }) // a still page sends no other frame
+        return [output.getContentSize().join("x"), ...(await Promise.all(frames))]
+    })
+}
+
 /** colors at points of each projector window, from left to right; points are in pixels of a 1920 x 1080 projector */
 function readProjectors(points: [number, number][]): Promise<Rgb[][]> {
     return app!.app.evaluate(async ({ BrowserWindow }, points) => {
-        const windows = BrowserWindow.getAllWindows().filter((window) => window.isVisible() && window.isAlwaysOnTop())
+        const windows = BrowserWindow.getAllWindows().filter((window) => window.isVisible() && window.isAlwaysOnTop() && window.getTitle() !== "Primary")
         windows.sort((a, b) => a.getBounds().x - b.getBounds().x)
         return Promise.all(
             windows.map(async (window) => {

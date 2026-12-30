@@ -1,33 +1,54 @@
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { BrowserWindow } from "electron"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { applyLayout, createProjection, setScreen, type DisplayInfo, type ProjectionConfig } from "../../../types/Projection"
 
 // The rules of projectors that are on, with fake windows and displays. The real ones are in config/testing/outputs/projection.test.ts
 
-const h = vi.hoisted(() => ({ displays: [] as any[], operator: 1, sent: [] as { channel: string; data: any }[], output: {} as any }))
+// stack: the open windows, the one in front last
+const h = vi.hoisted(() => ({ displays: [] as any[], operator: 1, sent: [] as { channel: string; data: any }[], outputs: {} as { [id: string]: any }, stack: [] as any[] }))
 
 vi.mock("electron", () => {
     class BrowserWindow {
         webContents = { on: () => {}, send: () => {} }
         private destroyed = false
+        private onClosed = () => {}
         constructor(private bounds: any) {}
         getBounds = () => this.bounds
         setBounds = (bounds: any) => void (this.bounds = bounds)
         isDestroyed = () => this.destroyed
-        destroy = () => void (this.destroyed = true)
+        destroy = () => {
+            this.destroyed = true
+            this.hide()
+            this.onClosed()
+        }
+        once = (event: string, listener: () => void) => {
+            if (event === "closed") this.onClosed = listener
+        }
+        moveTop = () => {
+            this.hide()
+            h.stack.push(this)
+        }
+        hide = () => void (h.stack = h.stack.filter((a) => a !== this))
+        isVisible = () => h.stack.includes(this)
+        isAlwaysOnTop = () => true
+        showInactive() {}
+        setKiosk() {}
         setSkipTaskbar() {}
         setIgnoreMouseEvents() {}
-        once() {}
     }
     const operatorDisplay = () => h.displays.find((a) => a.id === h.operator)
     return { BrowserWindow, screen: { getAllDisplays: () => [...h.displays], getPrimaryDisplay: operatorDisplay, getDisplayMatching: operatorDisplay } }
 })
-vi.mock("../..", () => ({ getMainWindow: () => ({ getBounds: () => ({}) }), loadWindowContent: () => {}, toApp: (_id: string, message: any) => h.sent.push(message) }))
+vi.mock("../..", () => {
+    const mainWindow = { getBounds: () => ({ x: 2000, y: 0, width: 1920, height: 1080 }), isDestroyed: () => false } // display 1
+    return { getMainWindow: () => mainWindow, mainWindow, isMac: true, loadWindowContent: () => {}, toApp: (_id: string, message: any) => h.sent.push(message) }
+})
 vi.mock("../../capture/CaptureHelper", () => ({ CaptureHelper: { MAX_CONFIGURABLE_FPS: 60, updateRenderRate: () => {} } }))
 vi.mock("../../utils/windowOptions", () => ({ outputOptions: {} }))
-vi.mock("../OutputHelper", () => ({ OutputHelper: { getOutput: () => h.output } }))
-vi.mock("./OutputAlwaysOnTop", () => ({ useOutputPanel: () => false }))
-vi.mock("./OutputBounds", () => ({ OutputBounds: {} }))
-vi.mock("./OutputPresenter", () => ({ OutputPresenter: { disconnect: () => {}, resetWorker: () => {} } }))
+vi.mock("../OutputHelper", () => ({ OutputHelper: { getOutput: (id: string) => h.outputs[id], setOutput: () => {}, Bounds: { updateBounds: () => {} }, Lifecycle: { requestRepaint: () => {} } } }))
+vi.mock("./OutputAlwaysOnTop", () => ({ setOutputAlwaysOnTop: () => {}, useOutputPanel: () => false }))
+vi.mock("./OutputBounds", () => ({ OutputBounds: { disableWindowMoveListener: () => {}, updateBounds: () => {} } }))
+vi.mock("./OutputPresenter", () => ({ OutputPresenter: { connect: () => {}, disconnect: () => {}, resetWorker: () => {} } }))
 vi.mock("./RenderGroups", () => ({ RenderGroups: { rendererOf: () => "" } }))
 
 import { OutputVisibility } from "./OutputVisibility"
@@ -40,13 +61,22 @@ const config = setScreen(setScreen(createProjection(), "p1", display(2)), "p2", 
 const setValue = (projection: ProjectionConfig) => OutputVisibility.updateProjection("pano", { invisible: true, projection })
 const lastState = () => h.sent.filter((a) => a.channel === "OUTPUT_STATE").pop()?.data[0]
 
+const projectors = () => ["pano#p1", "pano#p2"].map((id) => ProjectionWindows.getWindow(id)!)
+const pagesReady = () => projectors().forEach((a) => ProjectionWindows.pageReady(a.webContents))
+/** the system closes them, as when the app is asked to quit */
+const closeWindows = () => projectors().forEach((a) => a.destroy())
+
 beforeEach(() => {
+    vi.useFakeTimers()
     ProjectionWindows.hide("pano")
     connect(1, 2, 3, 4)
     h.operator = 1
+    h.stack = []
+    h.outputs = { pano: { window: new BrowserWindow({}) }, primary: { window: new BrowserWindow({}) } }
     ProjectionWindows.show("pano", config)
     h.sent.length = 0
 })
+afterEach(() => vi.useRealTimers())
 
 describe("mudanças com os projetores ligados", () => {
     it("um ajuste simples vale na hora, e o estado leva a configuração em uso", () => {
@@ -99,5 +129,127 @@ describe("telas que somem", () => {
         OutputVisibility.revertProjection("pano")
         expect(h.sent.find((a) => a.channel === "PROJECTION_REVERTED")?.data).toEqual({ id: "pano", config: null })
         expect(lastState()).toEqual({ id: "pano", active: false })
+    })
+
+    it("avisa quando o sistema fecha as janelas, e ligar de novo as abre", () => {
+        projectors()[0].destroy()
+        expect(lastState()).toEqual({ id: "pano", active: true, displays: { p2: "3" }, config })
+        ProjectionWindows.getWindow("pano#p2")!.destroy()
+        expect(lastState()).toEqual({ id: "pano", active: false })
+
+        expect(ProjectionWindows.show("pano", config)).toBe(true)
+        expect(ProjectionWindows.displaysInUse("pano")).toEqual({ p1: "2", p2: "3" })
+    })
+})
+
+describe("pergunta depois de ligar ou de trocar as telas", () => {
+    const moved = setScreen(config, "p2", display(4))
+    const reverted = () => h.sent.filter((a) => a.channel === "PROJECTION_REVERTED").map((a) => a.data)
+
+    it("sem resposta em 15 s, desliga os projetores que estavam desligados", () => {
+        ProjectionWindows.hide("pano")
+        OutputVisibility.tryProjection({ id: "pano", config })
+        vi.advanceTimersByTime(14_999)
+        expect(lastState()).toMatchObject({ active: true })
+        expect(reverted()).toEqual([])
+
+        vi.advanceTimersByTime(1)
+        expect(reverted()).toEqual([{ id: "pano", config: null }])
+        expect(lastState()).toEqual({ id: "pano", active: false })
+        expect(ProjectionWindows.hasWindows("pano")).toBe(false)
+    })
+
+    it("sem resposta em 15 s, volta para as telas de antes", () => {
+        OutputVisibility.tryProjection({ id: "pano", config: moved })
+        vi.advanceTimersByTime(15_000)
+        expect(reverted()).toEqual([{ id: "pano", config }])
+        expect(lastState()).toEqual({ id: "pano", active: true, displays: { p1: "2", p2: "3" }, config })
+    })
+
+    it("depois de Manter, nada volta", () => {
+        OutputVisibility.tryProjection({ id: "pano", config: moved })
+        ProjectionWindows.confirm("pano")
+        vi.advanceTimersByTime(60_000)
+        expect(reverted()).toEqual([])
+        expect(ProjectionWindows.displaysInUse("pano")).toEqual({ p1: "2", p2: "4" })
+    })
+
+    it("recusado: fecha a pergunta antes de mostrar o aviso", () => {
+        ProjectionWindows.hide("pano")
+        connect(1, 2)
+        OutputVisibility.tryProjection({ id: "pano", config })
+        expect(h.sent).toEqual([
+            { channel: "PROJECTION_REVERTED", data: { id: "pano", config: null } },
+            { channel: "OUTPUT_STATE", data: [{ id: "pano", active: false }] },
+            { channel: "ALERT", data: "projection.error_displays" }
+        ])
+        expect(ProjectionWindows.hasWindows("pano")).toBe(false)
+        vi.advanceTimersByTime(60_000)
+        expect(h.sent).toHaveLength(3)
+    })
+
+    it("recusado com os projetores ligados: ficam como estavam", () => {
+        connect(1, 2, 3)
+        OutputVisibility.tryProjection({ id: "pano", config: moved })
+        expect(h.sent.map((a) => a.channel)).toEqual(["PROJECTION_REVERTED", "OUTPUT_STATE", "ALERT"])
+        expect(reverted()).toEqual([{ id: "pano", config }])
+        expect(lastState()).toEqual({ id: "pano", active: true, displays: { p1: "2", p2: "3" }, config })
+    })
+
+    const losses = {
+        "as telas somem": () => {
+            connect(1)
+            ProjectionWindows.syncDisplays()
+        },
+        "o sistema fecha as janelas": closeWindows
+    }
+    for (const [name, lose] of Object.entries(losses)) {
+        it(`${name} durante a pergunta: nada liga nem desliga sozinho depois`, () => {
+            OutputVisibility.tryProjection({ id: "pano", config: moved })
+            lose()
+            expect(lastState()).toEqual({ id: "pano", active: false })
+            expect(ProjectionWindows.isUnconfirmed("pano")).toBe(false)
+
+            // turned on again elsewhere, which asks nothing
+            connect(1, 2, 3, 4)
+            ProjectionWindows.show("pano", moved)
+            vi.advanceTimersByTime(60_000)
+            expect(reverted()).toEqual([])
+            expect(ProjectionWindows.displaysInUse("pano")).toEqual({ p1: "2", p2: "4" })
+        })
+    }
+
+    it("com um projetor ainda ligado, a pergunta continua", () => {
+        OutputVisibility.tryProjection({ id: "pano", config: moved })
+        projectors()[0].destroy()
+        vi.advanceTimersByTime(15_000)
+        expect(reverted()).toEqual([{ id: "pano", config }])
+    })
+})
+
+describe("com outra saída ligada", () => {
+    const pano = { id: "pano", name: "Pano", enabled: true, invisible: true, bounds: { x: 0, y: 0, ...config.canvas }, projection: config } as any
+    const primaryOn = (id: number) => ({ id: "primary", name: "Primary", enabled: true, bounds: display(id).bounds }) as any
+
+    it("os projetores ficam na frente dela depois de ligar", async () => {
+        pagesReady()
+        await OutputVisibility.toggleOutputs({ outputs: [pano, primaryOn(2)], state: true })
+        expect(h.stack).toEqual([h.outputs.primary.window, ...projectors()])
+
+        // also when only the other one is turned on
+        await OutputVisibility.toggleOutputs({ outputs: [primaryOn(3)], state: true })
+        expect(h.stack).toEqual([h.outputs.primary.window, ...projectors()])
+    })
+
+    it("uma página que ainda carrega não aparece antes da hora", async () => {
+        await OutputVisibility.toggleOutputs({ outputs: [primaryOn(2)], state: true })
+        expect(h.stack).toEqual([h.outputs.primary.window])
+        pagesReady()
+        expect(h.stack).toEqual([h.outputs.primary.window, ...projectors()])
+    })
+
+    it("a saída recusada vai no aviso, para a interface abrir a tela dela", async () => {
+        await OutputVisibility.toggleOutputs({ outputs: [pano, primaryOn(1)], state: true })
+        expect(h.sent.find((a) => a.channel === "ALERT")?.data).toEqual({ message: "error.display", outputId: "primary" })
     })
 })

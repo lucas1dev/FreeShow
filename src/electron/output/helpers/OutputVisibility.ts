@@ -28,6 +28,7 @@ export class OutputVisibility {
             const newState = OutputVisibility.toggleOutput(output, data.state, data.autoStartup, autoPosition, data.force)
             newStates.push(this.stateOf(output.id, newState))
         })
+        if (data.state) ProjectionWindows.raise()
 
         toApp(OUTPUT, { channel: "OUTPUT_STATE", data: newStates })
     }
@@ -73,7 +74,7 @@ export class OutputVisibility {
             // returning to capture-only: render at the configured resolution (DPI-corrected)
             OutputBounds.updateBounds({ id: output.id, bounds: output.bounds })
 
-            if (state === true && !autoStartup) toApp(MAIN, { channel: "ALERT", data: "error.display" })
+            if (state === true && !autoStartup) toApp(MAIN, { channel: "ALERT", data: { message: "error.display", outputId: output.id } })
             return false
         }
     }
