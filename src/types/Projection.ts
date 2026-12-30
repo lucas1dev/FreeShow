@@ -239,14 +239,20 @@ function fitCanvas(config: ProjectionConfig): number {
     const shift = -Math.min(...regions.map((a) => a[start]))
     regions.forEach((a) => (a[start] += shift))
 
-    // the smallest projector sets the usable size, kept even for the video pipeline
-    const usable = Math.floor(Math.min(...regions.map((a) => a[crossSize])) / 2) * 2
+    // the smallest projector sets the usable size
+    const usable = evenDown(Math.min(...regions.map((a) => a[crossSize])))
     regions.forEach((a) => (a[cross] = Math.floor((usable - a[crossSize]) / 2)))
 
-    config.canvas[size] = Math.max(...regions.map((a) => a[start] + a[size]))
+    // an odd length leaves the last projector with one black column (or row)
+    config.canvas[size] = evenDown(Math.max(...regions.map((a) => a[start] + a[size])))
     config.canvas[crossSize] = usable
 
     return shift
+}
+
+// NDI, OMT and the packed readback formats refuse an odd size
+function evenDown(length: number): number {
+    return Math.floor(length / 2) * 2
 }
 
 // a seam that filled the whole overlap keeps filling it, an adjusted one is only limited to it

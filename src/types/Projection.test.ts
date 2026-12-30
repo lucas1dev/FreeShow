@@ -78,6 +78,13 @@ describe("applyLayout", () => {
         expect(applyLayout(createProjection(), { overlap: 5000 }).overlap).toBe(960)
     })
 
+    it("a tela virtual é par nos dois eixos, sem mexer nas regiões", () => {
+        const row = applyLayout(createProjection(), { overlap: 289 })
+        expect(row.canvas).toEqual({ width: 3550, height: 1080 })
+        expect(row.projectors[1].region).toEqual({ x: 1631, y: 0, width: 1920, height: 1080 })
+        expect(applyLayout(createProjection(), { arrangement: "column", overlap: 163 }).canvas).toEqual({ width: 1920, height: 1996 })
+    })
+
     it("volta ao modo automático, com larguras iguais e emendas inteiras", () => {
         const manual = setSeam(setRegion(createProjection(), "p2", { start: 1712, size: 1840 }), 0, { start: 1750, end: 1800 })
         const auto = applyLayout(manual, {})
@@ -143,7 +150,7 @@ describe("setRegion", () => {
         const column = applyLayout(createProjection(), { arrangement: "column", overlap: 162 })
         const p = setRegion(column, "p2", { start: 900, size: 1125 })
         expect(p.projectors[1].region).toEqual({ x: -40, y: 900, width: 2000, height: 1125 })
-        expect(p.canvas).toEqual({ width: 1920, height: 2025 })
+        expect(p.canvas).toEqual({ width: 1920, height: 2024 })
         expect(p.seams[0]).toEqual({ start: 900, end: 1080 })
     })
 })
