@@ -61,7 +61,20 @@ A new "Panoramic" output type, set up in four steps:
 - [ ] Automatic recovery when a projector is disconnected
 - [ ] Windows and Linux, and more than two projectors (not tested yet)
 
-It is not ready for a live event yet. The code is not published here yet: the `main` branch is the original FreeShow plus this note.
+It is not ready for a live event yet.
+
+**Code**
+
+The code is on the [`feat/panoramic-projection`](https://github.com/lucas1dev/FreeShow/tree/feat/panoramic-projection) branch ([see all the changes](https://github.com/lucas1dev/FreeShow/compare/main...feat/panoramic-projection)). The `main` branch is the original FreeShow plus this note. There is no installer to download yet. To run it from the source, install what [Help the development](#help-the-development) lists, then:
+
+```sh
+git clone -b feat/panoramic-projection https://github.com/lucas1dev/FreeShow.git
+cd FreeShow
+npm install
+npm start
+```
+
+The [design](https://github.com/lucas1dev/FreeShow/blob/feat/panoramic-projection/docs/superpowers/specs/2026-12-30-panoramic-projection-design.md) and the [plan, with the open points](https://github.com/lucas1dev/FreeShow/blob/feat/panoramic-projection/docs/superpowers/plans/2026-12-30-panoramic-projection.md), are in Portuguese.
 
 <details>
 <summary><b>Em português</b></summary>
@@ -103,7 +116,20 @@ Um novo tipo de saída, "Panorâmica", configurado em quatro etapas:
 - [ ] Retorno automático quando um projetor desconecta
 - [ ] Windows, Linux e mais de dois projetores (ainda sem teste)
 
-Ainda não está pronto para um evento ao vivo. O código ainda não foi publicado aqui: a branch `main` é o FreeShow original mais esta nota.
+Ainda não está pronto para um evento ao vivo.
+
+**Código**
+
+O código está na branch [`feat/panoramic-projection`](https://github.com/lucas1dev/FreeShow/tree/feat/panoramic-projection) ([ver todas as mudanças](https://github.com/lucas1dev/FreeShow/compare/main...feat/panoramic-projection)). A branch `main` é o FreeShow original mais esta nota. Ainda não há instalador para baixar. Para rodar a partir do código, instale o que está em [Help the development](#help-the-development) e depois:
+
+```sh
+git clone -b feat/panoramic-projection https://github.com/lucas1dev/FreeShow.git
+cd FreeShow
+npm install
+npm start
+```
+
+Documentos: o [design](https://github.com/lucas1dev/FreeShow/blob/feat/panoramic-projection/docs/superpowers/specs/2026-12-30-panoramic-projection-design.md) e o [plano, com as pendências](https://github.com/lucas1dev/FreeShow/blob/feat/panoramic-projection/docs/superpowers/plans/2026-12-30-panoramic-projection.md).
 
 </details>
 
