@@ -36,6 +36,7 @@ test("a panoramic output is drawn by two projectors", async () => {
     }
     const showsHalves = () => projectorsShow([[[100, 540], RED]], [[[1800, 540], GREEN]])
     await waitFor("the output", 20_000, async () => !!(await offscreenWindow()))
+    const windowsWhenOff = await windowCount()
 
     await test.step("the on/off button opens one window per projector, each with its region", async () => {
         await button.click()
@@ -105,12 +106,12 @@ test("a panoramic output is drawn by two projectors", async () => {
 
     await test.step("off closes the windows, and on brings the same picture back", async () => {
         await turnOff()
-        await waitFor("the projector windows to close", 5_000, async () => !(await readProjectors([])).length)
+        await waitFor("the projector windows to close", 5_000, async () => (await windowCount()) === windowsWhenOff)
         await expect(button).toHaveClass(/\boff\b/)
         await button.click()
         await waitFor("the picture on both projectors", 20_000, showsHalves)
         await turnOff()
-        await waitFor("the projector windows to close", 5_000, async () => !(await readProjectors([])).length)
+        await waitFor("the projector windows to close", 5_000, async () => (await windowCount()) === windowsWhenOff)
     })
 
     await test.step("projectors without a display stay off, and the app says so", async () => {
@@ -118,7 +119,7 @@ test("a panoramic output is drawn by two projectors", async () => {
         await button.click()
         await expect(main.getByText("Could not turn on the projectors.")).toBeVisible()
         await expect(button).toHaveClass(/\boff\b/)
-        expect(await readProjectors([])).toHaveLength(0)
+        expect(await windowCount()).toBe(windowsWhenOff)
     })
 })
 
@@ -138,6 +139,11 @@ function sendProjection(main: Page, projection: ProjectionConfig) {
 /** id of the window that renders the whole canvas */
 function offscreenWindow(): Promise<number | undefined> {
     return app!.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((window) => window.webContents.isOffscreen())?.id)
+}
+
+/** all windows, also a hidden one that was left behind */
+function windowCount(): Promise<number> {
+    return app!.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length)
 }
 
 /** colors at points of each projector window, from left to right; points are in pixels of a 1920 x 1080 projector */

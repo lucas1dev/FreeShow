@@ -17,7 +17,7 @@ describe("devolução do buffer de um quadro", () => {
     it("sem hold, volta logo após a entrega", async () => {
         const stop = onStreamFrame("PRESENT", () => {})
         sendFrame()
-        expect(posted).toEqual([]) // só depois do flush do Svelte
+        expect(posted).toEqual([]) // only after the Svelte flush
         await microtasks()
         expect(posted).toMatchObject([{ type: "STREAM_ACK", target: "a", slot: 1 }])
         stop()
