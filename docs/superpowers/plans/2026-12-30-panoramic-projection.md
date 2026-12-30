@@ -16,7 +16,7 @@
 
 - Referência: 2 projetores de 1920 × 1080, sobreposição de 288 px, tela virtual de 3552 × 1080.
 - Alvo de desempenho: 60 fps no Mac mini M4, com vídeo 1080p60 e letras.
-- Sem projeção panorâmica configurada, nenhum caminho de código existente muda de comportamento.
+- Sem projeção panorâmica configurada, nenhum caminho de código existente muda de comportamento. Exceção: os defeitos do modo normal que o teste do CP3 encontrou (ver "Correções do teste do CP3").
 - `Output.blending` continua funcionando como hoje.
 - Cada janela apresenta um quadro por atualização da tela, a partir de uma fila de até 2. Desenhar na chegada perde quadros (medido no CP0).
 - Todo peso de mesclagem é elevado a `1/gama`. Gama padrão: `2.2`, faixa de `1.0` a `3.0`.
@@ -377,6 +377,18 @@ Encontradas nas revisões e deixadas de propósito para a tarefa que mexe no mes
 | 12 | `show` não confere se há textura compartilhada; sem ela, os projetores ficam pretos |
 | 12 | Teste automático com duas saídas panorâmicas iguais e um padrão de teste em só uma |
 | Antes do CP4 | Na medida do Mac mini, olhar a queda de 60 para cerca de 59,5 quadros por segundo depois de 40 s. Acontece também sem ajuste de geometria |
+
+## Correções do teste do CP3
+
+Encontradas no teste com dois monitores de resoluções diferentes. Valem para todas as saídas, não só para a panorâmica.
+
+| O que aparecia | Causa | Correção |
+|---|---|---|
+| Depois de parar, uma tela seguia com o conteúdo do preview | Uma saída excluída enquanto estava ligada não era fechada, e nenhum botão a alcançava | `closeDeletedOutputs`. O botão fica ligado enquanto qualquer tela estiver ligada (`keepDisplayButton`) |
+| Uma saída larga aparecia em uma tela só | O macOS desenha uma janela em uma única tela ("Monitores têm Spaces separados", ligado de fábrica) | `outputSpan.ts`: a saída é desenhada uma vez, e cada tela ganha uma janela com a sua parte |
+| Em uma saída larga, a imagem saía do lugar e passava da borda de baixo | `Zoomed.svelte` calculava as margens para uma largura de 1920 px | `cropping.ts`, com o tamanho real da janela |
+
+Pedido novo: "Parar apresentação" deixa só o fundo do estilo nas telas, com o conteúdo no preview. "Desativar projeção" mostra o desktop. Ver `presentation.ts` e `OutputStandby.svelte`.
 
 ## CP2: emenda invisível
 
