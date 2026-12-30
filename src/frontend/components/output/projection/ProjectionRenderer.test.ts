@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { applyLayout, createProjection, setRegion, type ProjectionConfig, type ProjectorConfig } from "../../../../types/Projection"
-import { buildMesh, moveCorner, moveMeshPoint } from "../../../../types/projectionGeometry"
+import { WARPED_CELLS, buildMesh, moveCorner, moveMeshPoint } from "../../../../types/projectionGeometry"
 import { ProjectionRenderer } from "./ProjectionRenderer"
 
 // WebGL only takes note of what each picture is drawn with
@@ -211,8 +211,7 @@ describe("ProjectionRenderer", () => {
         it("com ajuste, desenha a malha, com um vértice em cada ponto dela, e suaviza", () => {
             const renderer = createDrawing()
             show(renderer, warped)
-            expect(lastPicture).toEqual({ vertices: [...buildMesh(warped, 64, 40)], triangles: 64 * 40 * 2, isSmoothed: true })
-            for (const size of [3, 5, 9]) expect([64 % (size - 1), 40 % (size - 1)]).toEqual([0, 0])
+            expect(lastPicture).toEqual({ vertices: [...buildMesh(warped)], triangles: WARPED_CELLS.cols * WARPED_CELLS.rows * 2, isSmoothed: true })
 
             show(renderer, { corners: p1.corners, mesh: null })
             expect(lastPicture).toMatchObject({ triangles: 2, isSmoothed: false })
@@ -246,6 +245,17 @@ describe("ProjectionRenderer", () => {
             renderer.resized()
             renderer.refresh(null, (now += 16))
             expect(lastPicture?.isSmoothed).toBe(true)
+        })
+
+        it("quando só a densidade de pixels muda, sem aviso da janela, também", () => {
+            const renderer = createDrawing()
+            expect(lastPicture?.isSmoothed).toBe(false)
+            vi.stubGlobal("window", { innerWidth: 960, innerHeight: 540, devicePixelRatio: 1 })
+            renderer.refresh(frameOf(first), (now += 16))
+            expect(lastPicture?.isSmoothed).toBe(true)
+            vi.stubGlobal("window", { innerWidth: 960, innerHeight: 540, devicePixelRatio: 2 })
+            renderer.refresh(frameOf(first), (now += 16))
+            expect(lastPicture?.isSmoothed).toBe(false)
         })
 
         it("um quadro de outro tamanho que a tela virtual também", () => {

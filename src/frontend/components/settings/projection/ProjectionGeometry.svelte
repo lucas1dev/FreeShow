@@ -36,8 +36,8 @@
 
     // CORNER OR POINT
 
-    const corners = ["top_left", "top_right", "bottom_right", "bottom_left"].map((id) => translateText(`projection.${id}`))
-    const cornerOptions = corners.map((label, i) => ({ value: String(i), label }))
+    const cornerNames = ["top_left", "top_right", "bottom_right", "bottom_left"].map((id) => translateText(`projection.${id}`))
+    const cornerOptions = cornerNames.map((label, i) => ({ value: String(i), label }))
     const meshOptions = MESH_SIZES.map((size) => ({ value: String(size), label: translateText("projection.mesh_points", null, [`${size} × ${size}`]) }))
 
     let corner = 0
@@ -46,7 +46,7 @@
 
     $: mesh = meshOf(projector)
     $: positions = mode === "corners" ? projector.corners : meshPoints(projector)
-    $: names = mode === "corners" ? corners : positions.map((_, i) => translateText("projection.point", null, [`${(i % mesh.cols) + 1}-${Math.floor(i / mesh.cols) + 1}`]))
+    $: names = mode === "corners" ? cornerNames : positions.map((_, i) => translateText("projection.point", null, [`${(i % mesh.cols) + 1}-${Math.floor(i / mesh.cols) + 1}`]))
     $: chosen = mode === "corners" ? corner : Math.round(point.y * (mesh.rows - 1)) * mesh.cols + Math.round(point.x * (mesh.cols - 1))
 
     function choose(i: number) {

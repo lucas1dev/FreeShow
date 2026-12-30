@@ -12,6 +12,12 @@ const DEFAULT_MESH_SIZE = 5
 /** how far outside the projector a corner or a point can go; the editor shows as much */
 export const OUTSIDE = 0.05
 
+/**
+ * cells that a warped picture is drawn in. With these, every point of a mesh of 3, 5 or 9 points falls on a vertex:
+ * between two, the projector would miss its exact place
+ */
+export const WARPED_CELLS = { cols: 64, rows: 40 }
+
 // how much a corner has to turn, as the area of its two sides: with less, it is on the line of the two beside it
 const MIN_TURN = 1e-4
 // a curve can turn over between two points that did not
@@ -60,7 +66,7 @@ export function isWarped({ corners, mesh }: Geometry): boolean {
 }
 
 /** what the graphics card draws: x, y, u, v for each vertex, row by row */
-export function buildMesh(projector: ProjectorConfig, cols = 64, rows = 36): Float32Array {
+export function buildMesh(projector: ProjectorConfig, cols = WARPED_CELLS.cols, rows = WARPED_CELLS.rows): Float32Array {
     const place = warp(projector)
     const vertices = new Float32Array((cols + 1) * (rows + 1) * 4)
 
@@ -285,10 +291,15 @@ function isSame(a: Point, b: Point): boolean {
     return a.x === b.x && a.y === b.y
 }
 
+/** refuses what goes too far, or turns over a part of the mesh that was not */
 function acceptIfSound(before: ProjectorConfig, after: ProjectorConfig): ProjectorConfig {
     if (!isWithinReach(after)) return before
-    // one that is already folded, as another size of the mesh can leave it, has to be free to move until it is not
-    return isFolded(after) && !isFolded(before) ? before : after
+
+    const folds = findFolds(after)
+    if (!folds.length) return after
+    // "Smooth" or another size can leave some, which have to be free to move until they are gone
+    const known = new Set(findFolds(before))
+    return folds.every((fold) => known.has(fold)) ? after : before
 }
 
 function isWithinReach(projector: ProjectorConfig): boolean {
@@ -296,19 +307,19 @@ function isWithinReach(projector: ProjectorConfig): boolean {
     return !projector.mesh || meshPoints(projector).every(({ x, y }) => isNear(x) && isNear(y))
 }
 
-/** whether a cell of the mesh is turned over, at its points or between them */
-function isFolded(projector: ProjectorConfig): boolean {
+/** the parts of the mesh that are turned over, by number: its cells, or pieces of them when they are curved */
+function findFolds(projector: ProjectorConfig): number[] {
     const { mesh } = projector
-    if (!mesh) return false
+    if (!mesh) return []
 
     const checks = mesh.smooth ? CURVE_CHECKS : 1
     const cols = (mesh.cols - 1) * checks + 1
     const place = warp(projector)
     const points = positionsOf(cols, (mesh.rows - 1) * checks + 1).map(({ x: u, y: v }) => place(u, v))
-    return points.some((point, i) => {
+    return [...points.keys()].filter((i) => {
         const below = points[i + cols]
         if (!below || i % cols === cols - 1) return false // the last ones start no cell
-        return smallestTurn([point, points[i + 1], points[i + cols + 1], below]) <= 0
+        return smallestTurn([points[i], points[i + 1], points[i + cols + 1], below]) <= 0
     })
 }
 

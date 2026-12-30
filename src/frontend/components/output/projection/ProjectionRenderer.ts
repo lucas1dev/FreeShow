@@ -1,7 +1,7 @@
 // Draws one projector's part of the virtual canvas with WebGL, at the display's own pixel count.
 
 import { BLEND_CURVES, validBlending, type ProjectorConfig, type Size } from "../../../../types/Projection"
-import { buildMesh, isWarped, meshTriangles, validGeometry } from "../../../../types/projectionGeometry"
+import { WARPED_CELLS, buildMesh, isWarped, meshTriangles, validGeometry } from "../../../../types/projectionGeometry"
 import { projectorEdges, withoutBlending } from "../../../../types/projectionMath"
 import type { StreamFrame } from "../../drawer/live/streamCanvas"
 import { SettingsQueue, isSameSize, type ProjectorSettings } from "./settingsQueue"
@@ -76,8 +76,6 @@ void main() {
     gl_FragColor = vec4(color * inside.x * inside.y, 1.0);
 }`
 
-// With these, every point of a mesh of 3, 5 or 9 points falls on a vertex. Between two, the projector would miss its exact place
-const WARPED_CELLS = { cols: 64, rows: 40 }
 const PLAIN_CELLS = { cols: 1, rows: 1 }
 
 // between attempts to get WebGL, which the system can refuse for a while after the graphics card restarted,
@@ -157,6 +155,7 @@ export class ProjectionRenderer {
             canvas.width = width
             canvas.height = height
             gl.viewport(0, 0, width, height)
+            this.drawn = null // the filter depends on it
         }
 
         if (settings !== this.drawn) this.prepareSettings(gl, settings)

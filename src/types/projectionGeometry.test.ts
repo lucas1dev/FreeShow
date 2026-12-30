@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { createProjection, type Corners, type Point, type ProjectionConfig, type ProjectionMesh, type ProjectorConfig } from "./Projection"
-import { MESH_SIZES, buildMesh, isWarped, meshPoints, meshTriangles, moveCorner, moveMeshPoint, positionRange, projectPoint, resetCorners, resizeMesh, setSmooth, solveHomography, toPixels, validGeometry, warp } from "./projectionGeometry"
+import { MESH_SIZES, WARPED_CELLS, buildMesh, isWarped, meshPoints, meshTriangles, moveCorner, moveMeshPoint, positionRange, projectPoint, resetCorners, resizeMesh, setSmooth, solveHomography, toPixels, validGeometry, warp } from "./projectionGeometry"
 
 const plain = createProjection().projectors[1] // 1920 x 1080
 const [WIDTH, HEIGHT] = [1920, 1080]
@@ -28,6 +28,23 @@ function difference(a: ProjectorConfig, b: ProjectorConfig): number {
             largest = Math.max(largest, Math.hypot(p.x - q.x, p.y - q.y))
         }
     return largest
+}
+
+/** the drawn cells that are turned over */
+function foldedDrawn(projector: ProjectorConfig): Set<number> {
+    const { cols, rows } = WARPED_CELLS
+    const place = warp(projector)
+    const folded = new Set<number>()
+    for (let i = 0; i < cols * rows; i++) {
+        const [col, row] = [i % cols, Math.floor(i / cols)]
+        const cell = [place(col / cols, row / rows), place((col + 1) / cols, row / rows), place((col + 1) / cols, (row + 1) / rows), place(col / cols, (row + 1) / rows)]
+        const turns = cell.map((a, j) => {
+            const [b, c] = [cell[(j + 1) % 4], cell[(j + 2) % 4]]
+            return (b.x - a.x) * (c.y - b.y) - (b.y - a.y) * (c.x - b.x)
+        })
+        if (Math.min(...turns) <= 0) folded.add(i)
+    }
+    return folded
 }
 
 describe("quatro cantos", () => {
@@ -89,7 +106,7 @@ describe("quatro cantos", () => {
 describe("malha desenhada", () => {
     it("malha sem ajuste é a identidade", () => {
         const m = buildMesh(createProjection().projectors[0])
-        expect(m.length).toBe(65 * 37 * 4)
+        expect(m).toHaveLength((WARPED_CELLS.cols + 1) * (WARPED_CELLS.rows + 1) * 4)
         expect([...m.slice(0, 2)]).toEqual([0, 0])
         expect([...m.slice(-4, -2)]).toEqual([1, 1])
         for (let i = 0; i < m.length; i += 4) expect([m[i], m[i + 1]]).toEqual([m[i + 2], m[i + 3]])
@@ -98,7 +115,8 @@ describe("malha desenhada", () => {
     it("um ponto da malha move só a vizinhança", () => {
         for (const smooth of KINDS) {
             const mesh = buildMesh(withMesh(meshOf(5, smooth, only(3, 1, { x: 0, y: 0.02 }))))
-            const vertex = (u: number, v: number) => [...mesh.slice((v * 36 * 65 + u * 64) * 4, (v * 36 * 65 + u * 64) * 4 + 2)]
+            const { cols, rows } = WARPED_CELLS
+            const vertex = (u: number, v: number) => [...mesh.slice((v * rows * (cols + 1) + u * cols) * 4, (v * rows * (cols + 1) + u * cols) * 4 + 2)]
             expect(vertex(0.75, 0.25)[0]).toBeCloseTo(0.75, 7)
             expect(vertex(0.75, 0.25)[1]).toBeCloseTo(0.27, 7)
 
@@ -113,29 +131,33 @@ describe("malha desenhada", () => {
     })
 
     it("fica a menos de um décimo de pixel da perspectiva exata", () => {
+        const { cols, rows } = WARPED_CELLS
         const m = buildMesh(cornered)
+        expect(m).toHaveLength((cols + 1) * (rows + 1) * 4)
+
         const exact = warp(cornered)
-        // the middle of a cell, between its vertices
-        const cell = (col: number, row: number) => [0, 1, 65, 66].map((a) => m.slice((row * 65 + col + a) * 4, (row * 65 + col + a) * 4 + 2))
-        for (let col = 0; col < 64; col++)
-            for (let row = 0; row < 36; row++) {
-                const [, tr, bl] = cell(col, row)
-                const [tl, , , br] = cell(col, row)
+        const vertex = (col: number, row: number) => m.slice((row * (cols + 1) + col) * 4, (row * (cols + 1) + col) * 4 + 2)
+        for (let col = 0; col < cols; col++)
+            for (let row = 0; row < rows; row++) {
+                // the middle of a cell, between its vertices
+                const middle = px(exact((col + 0.5) / cols, (row + 0.5) / rows))
                 for (const [a, b] of [
-                    [tl, br],
-                    [tr, bl]
-                ]) {
-                    const middle = px(exact((col + 0.5) / 64, (row + 0.5) / 36))
+                    [vertex(col, row), vertex(col + 1, row + 1)],
+                    [vertex(col + 1, row), vertex(col, row + 1)]
+                ])
                     expect(Math.hypot(((a[0] + b[0]) / 2) * WIDTH - middle.x, ((a[1] + b[1]) / 2) * HEIGHT - middle.y)).toBeLessThan(0.1)
-                }
             }
+    })
+
+    it("cada ponto de uma malha de 3, 5 ou 9 cai em um vértice", () => {
+        for (const size of MESH_SIZES) expect([WARPED_CELLS.cols % (size - 1), WARPED_CELLS.rows % (size - 1)]).toEqual([0, 0])
     })
 })
 
 describe("triângulos da malha desenhada", () => {
     it("cobrem a imagem inteira, uma vez só", () => {
-        const [cols, rows] = [64, 40]
-        const mesh = buildMesh(plain, cols, rows)
+        const { cols, rows } = WARPED_CELLS
+        const mesh = buildMesh(plain)
         const triangles = [...meshTriangles(cols, rows)]
         expect(triangles).toHaveLength(cols * rows * 6)
 
@@ -298,6 +320,52 @@ describe("mover um ponto da malha", () => {
         const outside = withMesh(meshOf(5, false, (col, row) => (row === 2 && col === 2 ? { x: 0.3, y: 0 } : { x: col === 4 ? 0.04 : 0, y: 0 })))
         expect(moveCorner(outside, 1, { x: 1990 })).toBe(outside)
         expect(moveCorner(outside, 1, { x: 1930 })).not.toBe(outside)
+    })
+})
+
+describe("malha que já tem uma dobra", () => {
+    // sound with straight lines; "Smooth" folds two cells to the right of the centre
+    const folded = setSmooth(moveMeshPoint(setSmooth(plain, false), 12, { x: 1400 }), true)
+    const before = foldedDrawn(folded)
+
+    it("o ponto de células sãs não pode dobrar mais nada", () => {
+        expect(before.size).toBeGreaterThan(0)
+        expect(moveMeshPoint(folded, 6, { x: 1900, y: 900 })).toBe(folded)
+        // nor one beside the fold, which would make it larger
+        expect(moveMeshPoint(folded, 13, { x: 1000 })).toBe(folded)
+    })
+
+    it("mas continua livre enquanto não dobra", () => {
+        const moved = moveMeshPoint(folded, 6, { x: 500, y: 290 })
+        expect(toPixels(meshPoints(moved)[6], moved)).toEqual({ x: 500, y: 290 })
+        expect([...foldedDrawn(moved)].filter((cell) => !before.has(cell))).toEqual([])
+    })
+
+    it("um canto também: recusado quando dobra outra célula, livre quando não", () => {
+        // the second point of the first row is far to the left, so a corner that comes closer passes it
+        const near = moveMeshPoint(folded, 1, { x: 200 })
+        expect(near).not.toBe(folded)
+        expect(solveHomography([at(700, 300), ...(plain.corners.slice(1) as [Point, Point, Point])])).not.toBeNull()
+        expect(moveCorner(near, 0, { x: 700, y: 300 })).toBe(near)
+
+        const moved = moveCorner(near, 0, { x: 20, y: 10 })
+        expect(toPixels(moved.corners[0], moved)).toEqual({ x: 20, y: 10 })
+    })
+
+    it("desfaz em vários passos, cada um com menos dobras", () => {
+        let projector = folded
+        const left = [before.size]
+        for (let x = 1350; x >= 950; x -= 50) {
+            const next = moveMeshPoint(projector, 12, { x })
+            expect(next).not.toBe(projector)
+            projector = next
+            left.push(foldedDrawn(projector).size)
+        }
+        expect(left).toEqual([...left].sort((a, b) => b - a))
+        expect(left.pop()).toBe(0)
+
+        // sound again: from here a fold is refused as in any other mesh
+        expect(moveMeshPoint(projector, 12, { x: 1400 })).toBe(projector)
     })
 })
 

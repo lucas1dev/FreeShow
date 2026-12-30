@@ -44,13 +44,13 @@
                 .join("")
 
         const { cols, rows } = mode === "mesh" ? meshCells(projector) : squareCells(projector)
-        const positions = (cells: number) => Array.from({ length: cells + 1 }, (_, i) => i / cells)
+        const fractions = (cells: number) => Array.from({ length: cells + 1 }, (_, i) => i / cells)
         const radius = 0.35 * Math.min(width, height)
-        const angles = positions(64).map((a) => a * 2 * Math.PI)
+        const angles = fractions(64).map((a) => a * 2 * Math.PI)
 
         return {
             outline: path([...along([0, 0], [1, 0]), ...along([1, 0], [1, 1]), ...along([1, 1], [0, 1]), ...along([0, 1], [0, 0])]),
-            grid: [...positions(cols).map((u) => path(along([u, 0], [u, 1]))), ...positions(rows).map((v) => path(along([0, v], [1, v])))].join(""),
+            grid: [...fractions(cols).map((u) => path(along([u, 0], [u, 1]))), ...fractions(rows).map((v) => path(along([0, v], [1, v])))].join(""),
             diagonals: path(along([0, 0], [1, 1])) + path(along([1, 0], [0, 1])),
             circle: path(angles.map((a) => [0.5 + (radius * Math.cos(a)) / width, 0.5 + (radius * Math.sin(a)) / height]))
         }
