@@ -368,6 +368,10 @@ Encontradas nas revisões e deixadas de propósito para a tarefa que mexe no mes
 | 12 | Decidir se o app desliga o bloqueio de WebGL do Chromium: hoje, duas falhas da placa de vídeo em 2 minutos deixam os projetores pretos por até 2 minutos |
 | 11 | Reabrir a tela que voltou precisa de caminho próprio: `ProjectionWindows.update` recusa troca de tela |
 | 11 | "Voltar agora" não desfaz quando "Aplicar" só reabriu um projetor que tinha perdido a janela |
+| 11 | Com um projetor sem tela, desligar a saída impede ligar de novo até a tela voltar |
+| 11 | A tela voltou e o projetor segue desligado: qualquer mudança na etapa 1 liga esse projetor e faz a pergunta. Deveria ligar só em "Aplicar" |
+| 11 | A janela do FreeShow está na tela que voltou: o aviso não diz o motivo fora da etapa 1 |
+| 11 | A tela antiga volta durante a pergunta de 15 s: ao desfazer, um projetor que estava desligado pode ficar ligado |
 | 11 | Antes: tirar de `OutputVisibility` as funções de tentar, reverter e informar o estado da projeção |
 | 11 | Uma confirmação de quadro atrasada pode chegar a uma conexão nova: no pior caso, um quadro cortado |
 | 12 | `show` não confere se há textura compartilhada; sem ela, os projetores ficam pretos |
