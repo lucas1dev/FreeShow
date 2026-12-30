@@ -1,6 +1,6 @@
 import { BrowserWindow } from "electron"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { applyLayout, createProjection, setScreen, type DisplayInfo, type ProjectionConfig } from "../../../types/Projection"
+import { applyLayout, createProjection, setRegion, setScreen, type DisplayInfo, type ProjectionConfig } from "../../../types/Projection"
 
 // The rules of projectors that are on, with fake windows and displays. The real ones are in config/testing/outputs/projection*.test.ts
 
@@ -302,8 +302,10 @@ describe("telas que somem", () => {
 
         connect(1, 2, 3, 4)
         ProjectionWindows.syncDisplays()
-        setValue(applyLayout(config, { overlap: 200 }))
-        expect(lastState()).toEqual({ id: "pano", active: true, displays: { p1: "2" }, config })
+        const wider = applyLayout(config, { overlap: 200 })
+        setValue(wider)
+        expect(lastState()).toEqual({ id: "pano", active: true, displays: { p1: "2" }, config: wider })
+        expect(ProjectionWindows.getWindow("pano#p2")).toBe(null)
     })
 
     it("sem nenhuma tela está desligada: ligar de novo abre as janelas", () => {
@@ -334,6 +336,76 @@ describe("telas que somem", () => {
 
         expect(ProjectionWindows.show("pano", config)).toBe(true)
         expect(ProjectionWindows.displaysInUse("pano")).toEqual({ p1: "2", p2: "3" })
+    })
+})
+
+describe("um projetor sem a tela dele, e os outros ligados", () => {
+    const adjusted = { ...config, gamma: 1.8 }
+    /** what the page of P1 was last told */
+    const onP1 = () => h.toPages.filter(([to, a]) => to === ProjectionWindows.getWindow("pano#p1") && a.channel === "PROJECTION").pop()?.[1].data
+    const reverted = () => h.sent.filter((a) => a.channel === "PROJECTION_REVERTED").map((a) => a.data)
+    const displays = (...ids: number[]) => {
+        connect(...ids)
+        ProjectionWindows.syncDisplays()
+    }
+
+    beforeEach(() => {
+        pagesReady()
+        displays(1, 2, 4)
+        h.toPages.length = 0
+        h.sent.length = 0
+    })
+
+    it("os outros recebem cada ajuste, e nenhuma janela abre", () => {
+        setValue(adjusted)
+        expect(onP1()).toEqual({ projectorId: "p1", config: adjusted, pattern: undefined })
+        expect(lastState()).toEqual({ id: "pano", active: true, displays: { p1: "2" }, config: adjusted })
+
+        // also with its display back
+        displays(1, 2, 3, 4)
+        const again = { ...adjusted, blackLevel: 0.1 }
+        setValue(again)
+        expect(onP1().config).toEqual(again)
+        expect(lastState()).toEqual({ id: "pano", active: true, displays: { p1: "2" }, config: again })
+        expect(ProjectionWindows.getWindow("pano#p2")).toBe(null)
+    })
+
+    it("um projetor com janela continua sem trocar de tela por um ajuste, e os outros problemas continuam recusados", () => {
+        for (const refused of [setScreen(adjusted, "p1", display(4)), setScreen(adjusted, "p1", null), setRegion(adjusted, "p2", { start: 3000, size: 1920 }), setScreen(adjusted, "p2", display(1))]) {
+            setValue(refused)
+            expect(lastState()).toEqual({ id: "pano", active: true, displays: { p1: "2" }, config })
+        }
+        expect(h.toPages).toEqual([])
+    })
+
+    it("a tela volta e a pergunta fica sem resposta: os ajustes feitos no meio tempo ficam", () => {
+        setValue(adjusted)
+        displays(1, 2, 3, 4)
+        OutputVisibility.tryProjection({ id: "pano", config: adjusted })
+        expect(lastState()).toEqual({ id: "pano", active: true, displays: { p1: "2", p2: "3" }, config: adjusted })
+
+        vi.advanceTimersByTime(15_000)
+        expect(reverted()).toEqual([{ id: "pano", config: adjusted }])
+        expect(lastState()).toMatchObject({ active: true, config: adjusted })
+        expect(onP1().config).toEqual(adjusted)
+    })
+
+    it("com a pergunta, outro projetor pode trocar de tela", () => {
+        const moved = setScreen(adjusted, "p1", display(4))
+        OutputVisibility.tryProjection({ id: "pano", config: moved })
+        expect(lastState()).toEqual({ id: "pano", active: true, displays: { p1: "4" }, config: moved })
+
+        // P2 has its display back, but going back does not turn it on by itself
+        displays(1, 2, 3, 4)
+        vi.advanceTimersByTime(15_000)
+        expect(lastState()).toEqual({ id: "pano", active: true, displays: { p1: "2" }, config })
+    })
+
+    it("uma tentativa recusada também não o liga", () => {
+        displays(1, 2, 3, 4)
+        OutputVisibility.tryProjection({ id: "pano", config: setScreen(config, "p2", display(1)) })
+        expect(h.sent.map((a) => a.channel)).toContain("ALERT")
+        expect(lastState()).toEqual({ id: "pano", active: true, displays: { p1: "2" }, config })
     })
 })
 

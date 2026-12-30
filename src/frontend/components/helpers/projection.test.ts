@@ -1,7 +1,7 @@
 import { get } from "svelte/store"
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import type { OutputState } from "../../../types/Output"
-import { applyLayout, createProjection, fontSizeRatioFor, moveSeamEdge, setScreen, type DisplayInfo, type ProjectionConfig } from "../../../types/Projection"
+import { applyLayout, createProjection, fontSizeRatioFor, moveSeamEdge, setRegion, setScreen, type DisplayInfo, type ProjectionConfig } from "../../../types/Projection"
 
 const h = vi.hoisted(() => ({ sent: [] as { channel: string; data: any }[] }))
 
@@ -15,7 +15,7 @@ vi.mock("./array", () => ({ clone: structuredClone }))
 vi.mock("./output", () => ({ getCurrentStyle: () => ({}), isDisplayOutput: (a: any) => !a.invisible || !!a.projection?.enabled }))
 
 import { activePopup, outputDisplay, outputs, outputState, projectionDisplays, saved as isSaved, styles } from "../../stores"
-import { adjustProjection, applyProjection, closeDeletedPanoramics, hasUnappliedChanges, inAdjustFrame, keepCanvasSize, keepDisplayButton, keepUnsaved, onlyProjectionChanged, projectionReverted, projectionsTaken, saveProjection, setupFor, sharedDisplayWarnings, withLatestConfig } from "./projection"
+import { adjustProjection, applyProjection, closeDeletedPanoramics, inAdjustFrame, keepCanvasSize, keepDisplayButton, keepUnsaved, onlyProjectionChanged, projectionReverted, projectionsTaken, saveProjection, setupFor, sharedDisplayWarnings, unappliedNotice, withLatestConfig } from "./projection"
 
 const display = (id: number): DisplayInfo => ({ id: String(id), label: "ZH521", scaleFactor: 1, frequency: 60, bounds: { x: id * 2000, y: 0, width: 1920, height: 1080 } })
 const config = setScreen(setScreen(createProjection(), "p1", display(2)), "p2", display(3))
@@ -23,7 +23,8 @@ const boundsOf = ({ canvas }: ProjectionConfig) => ({ x: 0, y: 0, ...canvas })
 
 const saved = () => get(outputs).pano.projection!
 const state = (): OutputState | undefined => get(outputState).find((a) => a.id === "pano")
-const isPending = () => hasUnappliedChanges(saved(), state())
+const notice = () => unappliedNotice(saved(), state(), get(projectionDisplays))
+const isPending = () => notice()?.texts.includes("projection.unapplied") === true
 const channels = () => h.sent.map((a) => a.channel)
 
 // what the main process tells
@@ -121,15 +122,91 @@ describe("mudanças que os projetores ignoraram", () => {
         expect(isPending()).toBe(false)
     })
 
-    it("avisa quando um projetor perdeu a janela, com a mesma configuração", () => {
-        turnedOn(config, { p1: "2" })
-        expect(isPending()).toBe(true)
+    it("não avisa com tudo aplicado, nem com os projetores desligados", () => {
+        expect(notice()).toBe(null)
+        turnedOff()
+        expect(notice()).toBe(null)
+    })
+})
+
+describe("um projetor sem a tela dele", () => {
+    /** P2 lost its display */
+    const lose = (inUse = config) => {
+        connect(1, 1, 2, 4)
+        turnedOn(inUse, { p1: "2" })
+    }
+    const notConnected = "projection.no_picture_disconnected P2"
+    const canReturn = "projection.no_picture P2"
+
+    it("o aviso diz por quê, e só tem o botão quando ele pode funcionar", () => {
+        lose()
+        expect(notice()).toEqual({ texts: [notConnected], apply: null })
+        connect(1, 1, 2, 3, 4)
+        expect(notice()).toEqual({ texts: [canReturn], apply: "ready" })
+        turnedOn()
+        expect(notice()).toBe(null)
     })
 
-    it("não avisa com tudo aplicado, nem com os projetores desligados", () => {
-        expect(isPending()).toBe(false)
-        turnedOff()
-        expect(isPending()).toBe(false)
+    it("uma mudança comum vale para os outros sem perguntar, e o aviso continua o mesmo", () => {
+        lose()
+        const wider = applyLayout(config, { overlap: 200 })
+        saveProjection("pano", wider)
+        expect(channels()).toEqual(["SET_VALUE"])
+        expect(get(activePopup)).toBe(null)
+        expect(state()?.config).toEqual(wider)
+        expect(notice()).toEqual({ texts: [notConnected], apply: null })
+    })
+
+    it("escolher outra tela para ele pergunta, como sempre", () => {
+        lose()
+        saveProjection("pano", setScreen(config, "p2", display(4)))
+        expect(channels()).toEqual(["PROJECTION_START"])
+        expect(get(activePopup)).toBe("confirm_projection")
+    })
+
+    it("uma mudança que os projetores não aceitam aparece junto, com o botão parado", () => {
+        lose()
+        saveProjection("pano", setRegion(config, "p2", { start: 3000, size: 1920 }))
+        expect(state()?.config).toEqual(config)
+        expect(notice()).toEqual({ texts: [notConnected, "projection.unapplied"], apply: "blocked" })
+    })
+
+    it("uma mudança que ainda pode ser aplicada aos outros tem o botão", () => {
+        lose()
+        outputs.update((a) => ({ ...a, pano: { ...a.pano, projection: { ...config, gamma: 1.8 } } }))
+        expect(notice()).toEqual({ texts: [notConnected, "projection.unapplied"], apply: "ready" })
+        applyProjection("pano")
+        expect(channels()).toEqual(["SET_VALUE"])
+        expect(notice()).toEqual({ texts: [notConnected], apply: null })
+    })
+
+    it("com a tela de volta, mas com a janela do FreeShow nela, não promete o que o botão não faz", () => {
+        lose()
+        connect(3, 1, 2, 3, 4)
+        expect(notice()).toEqual({ texts: ["projection.unapplied"], apply: "blocked" })
+    })
+
+    it("vários ao mesmo tempo: os nomes ficam juntos, e cada motivo na sua linha", () => {
+        const four = [2, 3, 4, 5].reduce((a, id, i) => setScreen(a, `p${i + 1}`, display(id)), applyLayout(config, { count: 4 }))
+        outputs.update((a) => ({ ...a, pano: { ...a.pano, projection: four } }))
+        turnedOn(four, { p1: "2" })
+        connect(1, 1, 2)
+        expect(notice()).toEqual({ texts: ["projection.no_picture_disconnected_many P2, P3, P4"], apply: null })
+        connect(1, 1, 2, 3, 4)
+        expect(notice()).toEqual({ texts: ["projection.no_picture_disconnected P4", "projection.no_picture_many P2, P3"], apply: "ready" })
+    })
+
+    it("antes de saber quais telas existem, não diz o motivo", () => {
+        lose()
+        projectionDisplays.set(null)
+        expect(notice()).toBe(null)
+    })
+
+    it("um projetor ainda sem tela escolhida não entra nele", () => {
+        const three = applyLayout(config, { count: 3 })
+        outputs.update((a) => ({ ...a, pano: { ...a.pano, projection: three } }))
+        turnedOn(three)
+        expect(notice()).toBe(null)
     })
 })
 
@@ -140,11 +217,10 @@ describe("tamanho da saída", () => {
     const column = applyLayout(config, { arrangement: "column" })
     const ratio = () => (get(styles).wide.aspectRatio as any).fontSizeRatio
 
-    // P2 has no display, so the new arrangement is ignored; then the display comes back
+    // the FreeShow window is on the display of P2, so the new arrangement is ignored; then it goes away
     function ignoredArrangement() {
-        connect(1, 1, 2, 4)
-        turnedOn(config, { p1: "2" })
-        saveProjection("pano", column)
+        connect(4, 1, 2, 3, 4)
+        saveProjection("pano", setScreen(column, "p2", display(4)))
         connect(1, 1, 2, 3, 4)
     }
 
@@ -374,16 +450,14 @@ describe("ajuste contínuo", () => {
         expect(saved()).toMatchObject({ blackLevel: 0.1, seams: [{ start: 1700 }] })
     })
 
-    it("não reabre um projetor que perdeu a janela, nem pergunta: o aviso fica, e só Aplicar faz isso", () => {
-        const ignored = () => turnedOn(config, { p1: "2" })
-        ignored()
+    it("não reabre um projetor que perdeu a janela, nem pergunta: os outros o seguem, o aviso fica, e só Aplicar o liga", () => {
+        turnedOn(config, { p1: "2" })
         for (let i = 1; i <= 5; i++) {
             drag(1640 + i)
             nextFrame(40)
-            expect(isPending()).toBe(true)
-            expect(state()?.config).toEqual(config)
-            ignored() // the answer
-            expect(isPending()).toBe(true)
+            expect(state()?.config).toEqual(saved())
+            turnedOn(saved(), { p1: "2" }) // the answer
+            expect(notice()).toEqual({ texts: ["projection.no_picture P2"], apply: "ready" })
         }
         expect(channels()).toEqual(Array(5).fill("SET_VALUE"))
         expect(saved().seams[0].start).toBe(1645)

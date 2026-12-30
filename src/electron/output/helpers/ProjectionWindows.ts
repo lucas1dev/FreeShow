@@ -22,8 +22,8 @@ type ProjectorWindow = { targetId: string; projectorId: string; window: BrowserW
 export class ProjectionWindows {
     private static configs = new Map<string, ProjectionConfig>()
     private static windows = new Map<string, ProjectorWindow>()
-    // settings nobody confirmed yet, with the ones to go back to; before: null when the projectors were off
-    private static unconfirmed = new Map<string, { timer: RevertTimer; before: ProjectionConfig | null }>()
+    // settings nobody confirmed yet, with the ones to go back to, and the projectors that had a window; before: null when all were off
+    private static unconfirmed = new Map<string, { timer: RevertTimer; before: ProjectionConfig | null; wereOn: string[] }>()
     // test patterns on air, of outputs with projector windows. Never saved
     private static patterns = new Map<string, ProjectionPatternId>()
     // the main window, once the interface asked for the displays, and what it was told
@@ -77,22 +77,25 @@ export class ProjectionWindows {
         return this.hasWindows(outputId)
     }
 
-    /** ignored when nothing is on, it has a problem, or takes a projector to another display, which only `tryOut` does */
+    /**
+     * Ignored when nothing is on, it has a problem, or takes a projector to another display, which only `tryOut` does.
+     * A projector that lost its display does not hold back the others, and stays without a window until `tryOut`
+     */
     static update(outputId: string, config: ProjectionConfig) {
-        if (this.hasWindows(outputId) && !changesDisplay(config, this.displaysInUse(outputId))) this.change(outputId, config)
+        if (this.hasWindows(outputId) && !changesDisplay(config, this.displaysInUse(outputId))) this.change(outputId, config, [])
     }
 
     /** turns on or changes the projectors until `confirm`; `onTimeout` should call `revert`. false: refused, nothing changed */
     static tryOut(outputId: string, config: ProjectionConfig, onTimeout: () => void): boolean {
         const waiting = this.unconfirmed.get(outputId)
-        const before = waiting ? waiting.before : this.configInUse(outputId)
+        const { before, wereOn } = waiting || this.inUse(outputId)
 
         const accepted = this.hasWindows(outputId) ? this.change(outputId, config) : this.show(outputId, config)
         if (!accepted) return false
 
         const timer = waiting?.timer || new RevertTimer(PROJECTION_CONFIRM_MS, onTimeout)
         timer.start()
-        this.unconfirmed.set(outputId, { timer, before })
+        this.unconfirmed.set(outputId, { timer, before, wereOn })
         return true
     }
 
@@ -107,11 +110,11 @@ export class ProjectionWindows {
 
     /** back to the last confirmed settings, which it returns; null: the projectors were off */
     static revert(outputId: string): ProjectionConfig | null {
-        const waiting = this.unconfirmed.get(outputId)
-        const before = waiting ? waiting.before : this.configInUse(outputId)
+        const { before, wereOn } = this.unconfirmed.get(outputId) || this.inUse(outputId)
         this.confirm(outputId)
 
-        if (before) this.apply(outputId, before)
+        // one whose display came back in the meantime stays off
+        if (before) this.apply(outputId, before, wereOn)
         else this.hide(outputId)
         return before
     }
@@ -240,16 +243,21 @@ export class ProjectionWindows {
 
     /// WINDOWS ///
 
+    private static inUse(outputId: string): { before: ProjectionConfig | null; wereOn: string[] } {
+        return { before: this.configInUse(outputId), wereOn: this.windowsOf(outputId).map((a) => a.projectorId) }
+    }
+
     // false: ignored, because of a problem in the new settings; the projectors keep the last valid ones
-    private static change(outputId: string, config: ProjectionConfig): boolean {
+    private static change(outputId: string, config: ProjectionConfig, mayOpen?: string[]): boolean {
         if (!canChangeWhileOn(config, projectionIssues(config, this.environment()), this.displaysInUse(outputId))) return false
 
-        this.apply(outputId, config)
+        this.apply(outputId, config, mayOpen)
         return true
     }
 
-    // opens, closes or moves only the windows whose display changed; the others just get the new settings
-    private static apply(outputId: string, config: ProjectionConfig) {
+    // opens, closes or moves only the windows whose display changed; the others just get the new settings.
+    // `mayOpen`: the only projectors that can get a window on a display, if not all of them. A simulated one always can
+    private static apply(outputId: string, config: ProjectionConfig, mayOpen?: string[]) {
         const before = this.configs.get(outputId)
         this.configs.set(outputId, config)
 
@@ -263,7 +271,7 @@ export class ProjectionWindows {
             if (!place || coversOperator) {
                 if (current) this.close(current)
             } else if (current) this.move(current, place)
-            else this.open(outputId, projector.id, place)
+            else if (!mayOpen || mayOpen.includes(projector.id) || place.displayId === null) this.open(outputId, projector.id, place)
         })
 
         for (const projector of this.windowsOf(outputId)) {

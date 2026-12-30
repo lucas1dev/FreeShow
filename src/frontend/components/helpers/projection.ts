@@ -4,7 +4,7 @@ import { uid } from "uid"
 import { get } from "svelte/store"
 import { OUTPUT } from "../../../types/Channels"
 import type { Output, Outputs, OutputState } from "../../../types/Output"
-import { canChangeWhileOn, changesDisplay, createProjection, fontSizeRatioFor, physicalOverlap, projectionIssues, type DisplayInfo, type ProjectionConfig, type ProjectionIssue, type ProjectorConfig, type Rect, type Seam, type Size } from "../../../types/Projection"
+import { canChangeWhileOn, changesDisplay, createProjection, fontSizeRatioFor, physicalOverlap, projectionIssues, withoutWindow, type DisplayInfo, type ProjectionConfig, type ProjectionEnvironment, type ProjectionIssue, type ProjectorConfig, type Rect, type Seam, type Size } from "../../../types/Projection"
 import { activePopup, outputDisplay, outputs, outputState, popupData, projectionDisplays, saved, styles } from "../../stores"
 import { translateText } from "../../utils/language"
 import { send } from "../../utils/request"
@@ -51,10 +51,38 @@ export function projectionInUse(outputId: string, states = get(outputState)): Ou
     return get(outputs)[outputId]?.enabled && state?.active === true ? state : null
 }
 
-/** whether projectors that are on use something else than the saved settings */
-export function hasUnappliedChanges(saved: ProjectionConfig, inUse: OutputState | null | undefined): boolean {
-    if (!inUse?.config) return false
-    return JSON.stringify(inUse.config) !== JSON.stringify(saved) || changesDisplay(saved, inUse.displays || {})
+/** `apply`: what the button that applies them can do; null when it has nothing to do */
+export type UnappliedNotice = { texts: string[]; apply: "ready" | "blocked" | null }
+
+/** what the projectors that are on do not show, and why; null: they show the settings */
+export function unappliedNotice(projection: ProjectionConfig, inUse: OutputState | null | undefined, environment: ProjectionEnvironment | null): UnappliedNotice | null {
+    if (!inUse?.config) return null
+
+    const displays = inUse.displays || {}
+    const isAccepted = !!environment && projectorsAccept(projection, inUse, environment)
+    const dark = environment ? withoutWindow(projection, displays) : []
+    const isReturning = (a: ProjectorConfig) => isConnected(a, environment)
+    // something else also keeps it off: then the button does not turn it on
+    const isBlocked = !isAccepted && dark.some(isReturning)
+    const isChanged = JSON.stringify(inUse.config) !== JSON.stringify(projection) || changesDisplay(projection, displays)
+
+    const texts = [
+        ...withoutPicture(
+            "no_picture_disconnected",
+            dark.filter((a) => !isReturning(a))
+        ),
+        ...withoutPicture("no_picture", isBlocked ? [] : dark.filter(isReturning)),
+        ...(isChanged || isBlocked ? [translateText("projection.unapplied")] : [])
+    ]
+    if (!texts.length) return null
+
+    const canChange = isChanged || dark.some(isReturning)
+    return { texts, apply: canChange ? (isAccepted ? "ready" : "blocked") : null }
+}
+
+function withoutPicture(text: string, projectors: ProjectorConfig[]): string[] {
+    if (!projectors.length) return []
+    return [translateText(`projection.${text}${projectors.length > 1 ? "_many" : ""}`, null, [projectors.map((a) => a.name).join(", ")])]
 }
 
 // about 30 times a second. Each time, the settings page is drawn again by the graphics card that also draws the projectors:
@@ -102,17 +130,24 @@ export function saveProjection(outputId: string, config: ProjectionConfig, mayAs
     applyProjection(outputId, mayAsk)
 }
 
-/** gives the saved settings to projectors that are on; if one goes to another display, asks if the picture appeared, or changes nothing */
+/**
+ * Gives the saved settings to projectors that are on. If one goes to another display, or has to be turned on again, asks if the picture appeared.
+ * Not allowed to ask: a move changes nothing, and one that is off stays off
+ */
 export function applyProjection(outputId: string, mayAsk = true) {
     const { enabled, projection } = get(outputs)[outputId]
     if (!enabled || !projection) return
 
     const inUse = projectionInUse(outputId)
-    const isMoved = !!inUse && changesDisplay(projection, inUse.displays || {})
-    if (inUse && (!isMoved || mayAsk) && projectorsAccept(projection, inUse)) {
+    const displays = inUse?.displays || {}
+    const environment = get(projectionDisplays)
+    const isMoved = !!inUse && changesDisplay(projection, displays)
+    if (inUse && (!isMoved || mayAsk) && projectorsAccept(projection, inUse, environment)) {
         // the answer of the main process corrects it; until then the page would say that this is not applied
         outputState.update((a) => a.map((state) => (state === inUse ? { ...state, config: projection } : state)))
-        if (isMoved) return startProjection(outputId, projection)
+
+        const turnsOn = withoutWindow(projection, displays).some((a) => isConnected(a, environment))
+        if (mayAsk && (isMoved || turnsOn)) return startProjection(outputId, projection)
     }
     send(OUTPUT, ["SET_VALUE"], { id: outputId, key: "projection", value: projection, revision: nextRevision(outputId) })
 }
@@ -166,9 +201,13 @@ export function projectionReverted({ id, config }: { id: string; config: Project
     if (config && get(outputs)[id]?.projection) storeProjection(id, config)
 }
 
-function projectorsAccept(config: ProjectionConfig, inUse: OutputState): boolean {
-    const environment = get(projectionDisplays)
+// null: not known yet, so the main process decides
+function projectorsAccept(config: ProjectionConfig, inUse: OutputState, environment: ProjectionEnvironment | null): boolean {
     return !environment || canChangeWhileOn(config, projectionIssues(config, environment), inUse.displays || {})
+}
+
+function isConnected({ screen }: ProjectorConfig, environment: ProjectionEnvironment | null): boolean {
+    return !environment || environment.displays.some((a) => a.id === screen?.id)
 }
 
 function storeProjection(outputId: string, config: ProjectionConfig) {

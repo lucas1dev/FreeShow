@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { applyLayout, blockingIssues, canChangeWhileOn, changesDisplay, createProjection, fontSizeRatioFor, isAutoLayout, moveSeamEdge, physicalOverlap, projectionIssues, projectorTargetId, seamCuts, setRegion, setScreen, setSeam, validateProjection, validBlending, type DisplayInfo } from "./Projection"
+import { applyLayout, blockingIssues, canChangeWhileOn, changesDisplay, createProjection, fontSizeRatioFor, isAutoLayout, moveSeamEdge, physicalOverlap, projectionIssues, projectorTargetId, seamCuts, setRegion, setScreen, setSeam, validateProjection, validBlending, withoutWindow, type DisplayInfo } from "./Projection"
 
 function display(id: string, width = 1920, height = 1080, scaleFactor = 1, frequency = 60): DisplayInfo {
     return { id, label: `Display ${id}`, bounds: { x: 0, y: 0, width, height }, scaleFactor, frequency }
@@ -324,6 +324,18 @@ describe("canChangeWhileOn", () => {
         expect(canChange(setRegion(p, "p2", { start: 3000, size: 1920 }))).toBe(false)
     })
 
+    it("um projetor sem janela, com a tela desligada, não segura os outros; os outros problemas, sim", () => {
+        const connected = displays.slice(0, 2)
+        const lost = { p1: "2" }
+        expect(canChange(p, "1", connected, lost)).toBe(true)
+        expect(canChange(applyLayout(p, { overlap: 200 }), "1", connected, lost)).toBe(true)
+        // P1 has a window, and nothing to show it on
+        expect(canChange(setScreen(p, "p1", display("4")), "1", connected, lost)).toBe(false)
+        expect(canChange(setRegion(p, "p2", { start: 3000, size: 1920 }), "1", connected, lost)).toBe(false)
+        expect(canChange(setScreen(p, "p2", display("2")), "1", connected, lost)).toBe(false)
+        expect(canChange(setScreen(p, "p2", display("1")), "1", connected, lost)).toBe(false)
+    })
+
     it("recusa a tela do operador, menos quando o projetor já está nela", () => {
         expect(canChange(setScreen(p, "p2", display("1")))).toBe(false)
         // the operator moved the main window to the display P2 is using
@@ -343,13 +355,30 @@ describe("changesDisplay", () => {
         expect(changesDisplay(setScreen(p, "p2", display("4")), { p1: "2", p2: "3" })).toBe(true)
     })
 
-    it("conta o projetor que perdeu a janela, porque ligar de novo também precisa de resposta", () => {
-        expect(changesDisplay(p, { p1: "2" })).toBe(true)
+    it("não conta o projetor que perdeu a janela, que não segura os ajustes dos outros", () => {
+        expect(changesDisplay(p, { p1: "2" })).toBe(false)
+        expect(changesDisplay(setScreen(p, "p2", display("4")), { p1: "2" })).toBe(false)
+        expect(changesDisplay(setScreen(p, "p1", display("4")), { p1: "2" })).toBe(true)
+        expect(changesDisplay(setScreen(p, "p1", null), { p1: "2" })).toBe(true)
     })
 
     it("não conta um projetor ainda sem tela, nem um simulado", () => {
         expect(changesDisplay(applyLayout(p, { count: 3 }), { p1: "2", p2: "3" })).toBe(false)
         expect(changesDisplay(createProjection(), { p1: null, p2: null })).toBe(false)
+    })
+})
+
+describe("withoutWindow", () => {
+    const p = withScreens(["2", "3"], [display("2"), display("3")])
+    const ids = (config: typeof p, inUse: { [id: string]: string | null }) => withoutWindow(config, inUse).map((a) => a.id)
+
+    it("só os que têm uma tela escolhida e nenhuma janela", () => {
+        expect(ids(p, { p1: "2", p2: "3" })).toEqual([])
+        expect(ids(p, { p1: "2" })).toEqual(["p2"])
+        expect(ids(setScreen(p, "p2", display("4")), { p1: "2", p2: "3" })).toEqual([])
+        // no display chosen, or simulated
+        expect(ids(applyLayout(p, { count: 3 }), { p1: "2", p2: "3" })).toEqual([])
+        expect(ids(createProjection(), { p1: null })).toEqual([])
     })
 })
 

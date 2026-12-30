@@ -38,7 +38,7 @@ export type ProjectionIssue = { code: "no_display" | "missing_display" | "duplic
 
 /** what the main process knows about the displays; `windowed`: the projectors are simulated by windows */
 export type ProjectionEnvironment = { displays: DisplayInfo[]; operatorDisplayId: string; windowed: boolean }
-/** the display each projector that is on uses, by projector id; null when it is simulated by a window */
+/** the display each projector that has a window uses, by projector id; null when it is simulated by a window */
 export type DisplaysInUse = { [projectorId: string]: string | null }
 
 export const MIN_PROJECTORS = 2
@@ -241,15 +241,21 @@ export function canChangeWhileOn(config: ProjectionConfig, issues: ProjectionIss
     return blockingIssues(issues).every(({ code, projectorId }) => {
         // the others can go on without it
         if (code === "no_display") return true
+        if (code === "missing_display") return !(projectorId in inUse)
         // the operator may have moved the main window to the display of a projector
         if (code === "operator_display") return inUse[projectorId] === config.projectors.find((a) => a.id === projectorId)?.screen?.id
         return false
     })
 }
 
-/** whether a projector would go to a display it is not using now, which the operator has to confirm */
+/** whether a projector that has a window would leave its display, which the operator has to confirm */
 export function changesDisplay(config: ProjectionConfig, inUse: DisplaysInUse): boolean {
-    return config.projectors.some(({ id, screen }) => (screen?.id ?? null) !== (inUse[id] ?? null))
+    return config.projectors.some(({ id, screen }) => id in inUse && (screen?.id ?? null) !== inUse[id])
+}
+
+/** while others are on: the projectors that have a display and show nothing, as after it was disconnected */
+export function withoutWindow(config: ProjectionConfig, inUse: DisplaysInUse): ProjectorConfig[] {
+    return config.projectors.filter(({ id, screen }) => screen && !(id in inUse))
 }
 
 /** whether every projector is where the automatic layout puts it */
