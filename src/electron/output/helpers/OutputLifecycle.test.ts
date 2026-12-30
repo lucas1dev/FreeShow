@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { Output } from "../../../types/Output"
 import { applyLayout, createProjection, setRegion, type ProjectionConfig, type Size } from "../../../types/Projection"
 
-// The size of the frames an output delivers, with a fake window and capture worker. The real ones are in config/testing/outputs/projection.test.ts
+// The size of the frames an output delivers, with a fake window and capture worker. The real ones are in config/testing/outputs/projection*.test.ts
 
 const h = vi.hoisted(() => {
     const outputs: { [id: string]: any } = {}

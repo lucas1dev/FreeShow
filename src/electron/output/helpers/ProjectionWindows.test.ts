@@ -2,7 +2,7 @@ import { BrowserWindow } from "electron"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { applyLayout, createProjection, setScreen, type DisplayInfo, type ProjectionConfig } from "../../../types/Projection"
 
-// The rules of projectors that are on, with fake windows and displays. The real ones are in config/testing/outputs/projection.test.ts
+// The rules of projectors that are on, with fake windows and displays. The real ones are in config/testing/outputs/projection*.test.ts
 
 // stack: the open windows, the one in front last
 const h = vi.hoisted(() => ({ displays: [] as any[], operator: 1, sent: [] as { channel: string; data: any }[], outputs: {} as { [id: string]: any }, stack: [] as any[], toPages: [] as [any, { channel: string; data: any }][], mainPage: {} as { [event: string]: (...args: any[]) => void }, createOutput: vi.fn() }))
@@ -76,6 +76,7 @@ beforeEach(() => {
     h.operator = 1
     h.stack = []
     h.outputs = { pano: { window: new BrowserWindow({}) }, primary: { window: new BrowserWindow({}) } }
+    OutputVisibility["revisions"].clear() // it keeps the numbers for as long as the app runs
     ProjectionWindows.show("pano", config)
     h.sent.length = 0
 })
@@ -363,7 +364,6 @@ describe("com outra saída ligada", () => {
     })
 })
 
-// last, because the number stays for the states after it
 describe("número do último ajuste recebido", () => {
     const set = (value: ProjectionConfig, revision: number) => OutputValues.updateValue({ id: "pano", key: "projection", value, revision })
     const wider = applyLayout(config, { overlap: 200 })
