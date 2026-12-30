@@ -21,6 +21,94 @@
 </p>
 <br />
 
+## About this fork: panoramic projection
+
+> [!NOTE]
+> This is an independent, experimental fork of [ChurchApps/FreeShow](https://github.com/ChurchApps/FreeShow). It is not an official version. For the stable app, go to [freeshow.app](https://freeshow.app/).
+
+This fork adds a way to use 2 to 4 projectors as **one wide screen**, with the overlap between them blended by software (edge blending), so no video processor is needed.
+
+<img alt="Verification step, with the alignment grid on both projectors" src="docs/panoramic-projection.png" />
+
+**What was added**
+
+A new "Panoramic" output type, set up in four steps:
+
+| Step | What it does |
+| --- | --- |
+| Screens | Projectors side by side or one above the other, with the overlap, start and size of each one |
+| Geometry | 4 corners per projector, and a mesh for curved or uneven walls |
+| Blending | Start and end of the seam, curve, gamma, black level and brightness per projector |
+| Verification | Test patterns (grid, white, gray, black, ramp, motion) and a checklist to follow at the wall |
+
+- The content is rendered once and each projector shows its part, so video and text stay in sync.
+- When the projectors are turned on, the app asks if the image appeared. Without an answer in 15 seconds, it goes back to the previous settings.
+
+**What changed for every output**
+
+- "Stop presenting" now keeps the style's background on the screens, instead of showing the desktop. The preview keeps its content.
+- A new "Turn off projection" button closes the outputs and shows the desktop.
+- On macOS, an output wider than one display now appears on all the displays it covers.
+- Slides are centered in outputs wider than 1920 px.
+- Deleting an output that is on now closes its window.
+
+**Status**
+
+- [x] Panoramic output, blending, geometry and test patterns
+- [x] Automated tests, and a manual test on macOS with two external displays
+- [ ] Test with real projectors
+- [ ] Saved calibration per venue
+- [ ] Automatic recovery when a projector is disconnected
+- [ ] Windows and Linux, and more than two projectors (not tested yet)
+
+It is not ready for a live event yet. The code is not published here yet: the `main` branch is the original FreeShow plus this note.
+
+<details>
+<summary><b>Em português</b></summary>
+
+<br />
+
+Este é um fork independente e experimental do [FreeShow](https://github.com/ChurchApps/FreeShow). Não é uma versão oficial. Para usar o app estável, acesse [freeshow.app](https://freeshow.app/).
+
+Ele permite usar de 2 a 4 projetores como **uma única tela larga**, com a emenda entre eles mesclada por software (edge blending), sem precisar de um processador de vídeo.
+
+**O que foi adicionado**
+
+Um novo tipo de saída, "Panorâmica", configurado em quatro etapas:
+
+| Etapa | O que faz |
+| --- | --- |
+| Telas | Projetores lado a lado ou um acima do outro, com a sobreposição, o início e o tamanho de cada um |
+| Geometria | 4 cantos por projetor e uma malha para paredes curvas ou irregulares |
+| Mesclagem | Início e fim da emenda, curva, gama, nível de preto e brilho por projetor |
+| Verificação | Padrões de teste (grade, branco, cinza, preto, rampa, movimento) e um roteiro para conferir na parede |
+
+- O conteúdo é desenhado uma vez e cada projetor mostra a sua parte. Assim, vídeo e texto ficam sincronizados.
+- Ao ligar os projetores, o app pergunta se a imagem apareceu. Sem resposta em 15 segundos, ele volta para a configuração anterior.
+
+**O que mudou em todas as saídas**
+
+- "Parar apresentação" agora mantém o fundo do estilo nas telas, em vez de mostrar o desktop. O preview continua com o conteúdo.
+- O novo botão "Desativar projeção" fecha as saídas e mostra o desktop.
+- No macOS, uma saída mais larga que um monitor agora aparece em todos os monitores que ela cobre.
+- Os slides ficam centralizados em saídas com mais de 1920 px de largura.
+- Excluir uma saída ligada agora fecha a janela dela.
+
+**Situação**
+
+- [x] Saída panorâmica, mesclagem, geometria e padrões de teste
+- [x] Testes automáticos e um teste manual no macOS com dois monitores externos
+- [ ] Teste com projetores reais
+- [ ] Calibração salva por local
+- [ ] Retorno automático quando um projetor desconecta
+- [ ] Windows, Linux e mais de dois projetores (ainda sem teste)
+
+Ainda não está pronto para um evento ao vivo. O código ainda não foi publicado aqui: a branch `main` é o FreeShow original mais esta nota.
+
+</details>
+
+---
+
 ## Get Started Using FreeShow
 
 [![](https://markdown-videos.vercel.app/youtube/9_1lUNcrU1w)](https://youtu.be/9_1lUNcrU1w)
