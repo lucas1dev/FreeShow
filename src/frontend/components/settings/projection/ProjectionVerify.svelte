@@ -50,7 +50,7 @@
 
 <div class="tiles">
     {#each PROJECTION_PATTERNS as pattern}
-        <MaterialButton class="tile" style="flex-direction: column;align-items: stretch;gap: 6px;padding: 0;" disabled={!inUse} on:click={() => choosePattern(pattern)}>
+        <MaterialButton class="tile" style="flex-direction: column;align-items: stretch;gap: 6px;padding: 0;" aria-pressed={pattern === onAir} disabled={!inUse} on:click={() => choosePattern(pattern)}>
             <span class="picture {pattern}" class:active={pattern === onAir}>
                 {#if pattern === "grid"}
                     <svg viewBox="0 0 118 66">
@@ -71,7 +71,7 @@
         {@const isCurrent = id === $projectionView.check}
         {@const isPassed = $projectionView.passed.includes(id)}
         <div class="check" class:current={isCurrent}>
-            <MaterialButton style="flex: 1;justify-content: flex-start;gap: 12px;padding: 8px 12px;font-weight: normal;text-align: start;" disabled={!inUse} on:click={() => chooseCheck(id)}>
+            <MaterialButton style="flex: 1;justify-content: flex-start;gap: 12px;padding: 8px 12px;font-weight: normal;text-align: start;" aria-current={isCurrent ? "step" : undefined} disabled={!inUse} on:click={() => chooseCheck(id)}>
                 <span class="number" class:isPassed>
                     {#if isPassed}<Icon id="check" size={0.9} white />{:else}{i + 1}{/if}
                 </span>

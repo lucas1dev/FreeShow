@@ -89,6 +89,8 @@
     class="{variant} {$$props.class || ''}"
     tabindex={disabled ? -1 : 0}
     aria-disabled={disabled}
+    aria-pressed={$$props["aria-pressed"]}
+    aria-current={$$props["aria-current"]}
     data-title={translateText(title, $dictionary)}
     class:isActive
     class:showOutline

@@ -138,7 +138,7 @@ export class ProjectionWindows {
         return this.patterns.get(outputId) || null
     }
 
-    /** to the page of the output, which draws every pattern but the grid */
+    /** to the page of the output, which draws every pattern but the grid: then it is black */
     static sendPattern(outputId: string) {
         const config = this.configs.get(outputId)
         if (config) OutputHelper.Send.sendToWindow(outputId, { channel: "PROJECTION_PATTERN", data: { pattern: this.patternOnAir(outputId), config } })

@@ -21,10 +21,10 @@
     })
 </script>
 
-<!-- the projectors draw the grid by themselves -->
-{#if onAir?.pattern && onAir.pattern !== "grid"}
+<!-- the projectors draw the grid by themselves; black under it, or the content would show for an instant when another pattern follows -->
+{#if onAir?.pattern}
     <div class="onAir">
-        <ProjectionPattern pattern={onAir.pattern} config={onAir.config} />
+        <ProjectionPattern pattern={onAir.pattern === "grid" ? "black" : onAir.pattern} config={onAir.config} />
     </div>
 {/if}
 

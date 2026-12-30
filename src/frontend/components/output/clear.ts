@@ -12,10 +12,11 @@ import { _show } from "../helpers/shows"
 import { getActiveTimelinePlayback } from "../timeline/TimelinePlayback"
 
 export function clearAll(button = false) {
-    if (get(outLocked)) return
     if (!button && (get(activePopup) || (get(selected).id && get(selected).id !== "scripture") || (get(activePage) === "edit" && get(activeEdit).items.length) || get(activeStage).items.length || get(contextActive) || get(topContextActive))) return
 
+    // a lock protects the content, and a test pattern is not content
     stopPatterns()
+    if (get(outLocked)) return
 
     // reset slide cache on Escape
     outputSlideCache.set({})

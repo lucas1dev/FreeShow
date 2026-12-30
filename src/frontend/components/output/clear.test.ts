@@ -18,7 +18,7 @@ vi.mock("../helpers/projectionPatterns", () => ({ stopPatterns: () => h.calls.pu
 vi.mock("../helpers/shows", () => ({ _show: () => ({}) }))
 vi.mock("../timeline/TimelinePlayback", () => ({ getActiveTimelinePlayback: () => null }))
 
-import { activeEdit, activePopup, activeStage, outLocked, outputs, outputSlideCache, overlays, overlayTimers, playingAudio, selected, slideTimers } from "../../stores"
+import { activeEdit, activePopup, activeStage, contextActive, outLocked, outputs, outputSlideCache, overlays, overlayTimers, playingAudio, selected, slideTimers, topContextActive } from "../../stores"
 import { clearAll } from "./clear"
 
 beforeEach(() => {
@@ -26,6 +26,8 @@ beforeEach(() => {
     h.isCleared = true
     outLocked.set(false)
     activePopup.set(null)
+    contextActive.set(false)
+    topContextActive.set(false)
     selected.set({ id: null, data: [] } as any)
     activeEdit.set({ items: [] } as any)
     activeStage.set({ items: [] } as any)
@@ -43,12 +45,32 @@ it("Limpar tudo para o padrão de teste, também sem mais nada no ar", () => {
     expect(h.calls).toEqual(["pattern", "audio"])
 })
 
-it("quando não limpa nada, também não para o padrão", () => {
-    activePopup.set("confirm" as any)
-    clearAll()
-    activePopup.set(null)
+it("com as saídas bloqueadas, só o padrão para", () => {
+    h.isCleared = false
     outLocked.set(true)
-    clearAll(true)
-    expect(h.calls).toEqual([])
+    for (const button of [false, true]) {
+        h.calls = []
+        clearAll(button)
+        expect(h.calls).toEqual(["pattern"])
+    }
     expect(get(outputSlideCache)).toEqual({ kept: true })
 })
+
+const guards = {
+    "um popup": () => activePopup.set("confirm" as any),
+    "um menu": () => contextActive.set(true),
+    "o menu do topo": () => topContextActive.set(true),
+    "uma seleção": () => selected.set({ id: "slide", data: [] } as any)
+}
+for (const [name, open] of Object.entries(guards)) {
+    it(`o Escape que fecha ${name} não para o padrão, com ou sem bloqueio`, () => {
+        h.isCleared = false
+        open()
+        for (const isLocked of [false, true]) {
+            outLocked.set(isLocked)
+            clearAll()
+            expect(h.calls).toEqual([])
+        }
+        expect(get(outputSlideCache)).toEqual({ kept: true })
+    })
+}

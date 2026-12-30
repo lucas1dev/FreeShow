@@ -117,6 +117,8 @@ test("a test pattern goes over the content, and ends in every visible way", asyn
         await showGrid()
         await expect(notice).toContainText("The audience is seeing the grid.")
         await expect(main.locator("#pano .pattern .cross")).toHaveCount(2)
+        // black under it, so that no content shows when another pattern follows
+        expect(await inOutput(app, `!!document.querySelector(".onAir .black")`)).toBe(true)
         const [p1, p2] = projection.projectors
         const adjusted: ProjectionConfig = {
             ...projection,
@@ -242,6 +244,30 @@ test("a test pattern goes over the content, and ends in every visible way", asyn
         })
     }
 
+    await test.step("clearing everything stops it also with the outputs locked, but not an Escape that closes a popup", async () => {
+        await app.rest("lock_output", { value: true })
+        await openSettings()
+        await step("Verification").click()
+        await tile("White").click()
+        await showWhite()
+
+        await main.keyboard.press("ControlOrMeta+?")
+        await expect(main.locator(".popup")).toBeVisible()
+        await main.waitForTimeout(500) // it opens with an animation
+        await main.keyboard.press("Escape")
+        await expect(main.locator(".popup")).toHaveCount(0)
+        await main.waitForTimeout(300)
+        await showWhite()
+
+        await main.keyboard.press("Escape")
+        await showContent()
+        await tile("White").click()
+        await showWhite()
+        await app.rest("clear_all")
+        await showContent()
+        await app.rest("lock_output", { value: false })
+    })
+
     await test.step("turning off and on shows the content again", async () => {
         await step("Verification").click()
         await tile("White").click()
@@ -258,6 +284,15 @@ test("a test pattern goes over the content, and ends in every visible way", asyn
     })
 })
 
+/** runs code in the page that draws the panoramic output, the widest one */
+function inOutput(app: App, code: string): Promise<any> {
+    return app.app.evaluate(async ({ BrowserWindow }, code) => {
+        const pages = BrowserWindow.getAllWindows().filter((window) => window.webContents.isOffscreen())
+        pages.sort((a, b) => b.getContentSize()[0] - a.getContentSize()[0])
+        return pages[0].webContents.executeJavaScript(code)
+    }, code)
+}
+
 test("the checks go one after the other, each with its pattern, and nothing of it is saved", async () => {
     test.setTimeout(120_000)
     const { app, main } = await open()
@@ -270,6 +305,8 @@ test("the checks go one after the other, each with its pattern, and nothing of i
     const isCurrent = async (name: string) => {
         await expect(check(name)).toHaveClass(/current/)
         await expect(main.locator(".check.current")).toHaveCount(1)
+        await expect(main.locator("[aria-current=step]")).toHaveCount(1)
+        await expect(check(name).locator("[aria-current=step]")).toHaveCount(1)
         await expect(check(name).getByRole("button", { name: "Checked" })).toBeVisible()
     }
     const passed = (count: number) => expect(main.locator(".check .isPassed")).toHaveCount(count)
@@ -280,6 +317,8 @@ test("the checks go one after the other, each with its pattern, and nothing of i
         await tile("Ramp").click()
         await isCurrent("Blending")
         await sees("ramp")
+        await expect(main.locator(".tiles [aria-pressed=true]")).toHaveText("Ramp")
+        await expect(main.locator(".tiles [aria-pressed=false]")).toHaveCount(5)
         await tile("Black").click()
         await isCurrent("Black level")
     })

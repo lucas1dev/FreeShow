@@ -1,5 +1,5 @@
 // Test patterns of a panoramic output, to align its projectors. Pure, as Projection.ts.
-// The output draws them over its content, except the grid: each projector draws its own, in its own colour.
+// The output draws them over its content, except the grid: each projector draws its own, in its own colour, and the output is black.
 // The shader in ProjectionRenderer.ts repeats the formulas of the grid under the same names: change both together.
 
 import { axis, physicalOverlap, type Point, type ProjectionConfig, type Seam, type Size } from "./Projection"

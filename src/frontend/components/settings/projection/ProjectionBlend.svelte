@@ -103,17 +103,17 @@
 
 <UnappliedNotice {outputId} {projection} />
 
-{#if hasSeam}
-    <div class="buttons">
+<div class="buttons">
+    {#if hasSeam}
         <MaterialButton variant="outlined" icon="reset" on:click={() => adjust((a) => setSeam(a, index, physicalOverlap(a, index)))}>
             <T id="actions.reset" />
         </MaterialButton>
         <UnblendedButton {outputId} disabled={!isOn} />
-        <MaterialButton variant="contained" style="margin-inline-start: auto;" on:click={() => dispatch("verification")}>
-            <T id="projection.next_verification" />
-        </MaterialButton>
-    </div>
-{/if}
+    {/if}
+    <MaterialButton variant="contained" style="margin-inline-start: auto;" on:click={() => dispatch("verification")}>
+        <T id="projection.next_verification" />
+    </MaterialButton>
+</div>
 
 <style>
     .seams {

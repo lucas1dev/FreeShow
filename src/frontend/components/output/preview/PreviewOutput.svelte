@@ -73,7 +73,7 @@
         renderer.destroy()
     })
 
-    // test pattern of a panoramic output. The captured picture has every one but the grid, which the projectors draw
+    // test pattern of a panoramic output. The captured picture has every one but the grid, which the projectors draw: it is black
     $: inUse = output?.projection?.enabled ? projectionInUse(outputId, $outputState) : null
     $: onAir = inUse?.pattern && inUse.config && (inUse.pattern === "grid" || !captured || !hadFrame) ? { pattern: inUse.pattern, config: inUse.config } : null
 
