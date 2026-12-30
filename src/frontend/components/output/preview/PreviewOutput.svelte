@@ -1,16 +1,18 @@
 <script lang="ts">
     import { onDestroy } from "svelte"
     import { OUTPUT } from "../../../../types/Channels"
-    import { capturedOutputs, livePrepare, outputs, styles } from "../../../stores"
+    import { capturedOutputs, livePrepare, outputs, outputState, styles } from "../../../stores"
     import { onStreamFrame } from "../../../utils/streamPort"
     import { send } from "../../../utils/request"
     import { StreamCanvasRenderer } from "../../drawer/live/streamCanvas"
     import Icon from "../../helpers/Icon.svelte"
     //import { currentWindow, outputs, styles } from "../../../stores"
     import { getResolution } from "../../helpers/output"
+    import { projectionInUse } from "../../helpers/projection"
     import { getStyleResolution } from "../../slide/getStyleResolution"
     import StageLayout from "../../stage/StageLayout.svelte"
     import Output from "../Output.svelte"
+    import ProjectionPattern from "../projection/ProjectionPattern.svelte"
 
     export let fullscreen = false
     export let disableTransitions = false
@@ -71,6 +73,10 @@
         renderer.destroy()
     })
 
+    // test pattern of a panoramic output. The captured picture has every one but the grid, which the projectors draw
+    $: inUse = output?.projection?.enabled ? projectionInUse(outputId, $outputState) : null
+    $: onAir = inUse?.pattern && inUse.config && (inUse.pattern === "grid" || !captured || !hadFrame) ? { pattern: inUse.pattern, config: inUse.config } : null
+
     // mounted by hand so removal does not wait on out-transitions inside an if-block
     function mirrorOutput(node: HTMLElement, props: { outputId: string; style: string; preview: boolean }) {
         const mirror = new Output({ target: node, props: { ...props, mirror: true } })
@@ -82,7 +88,7 @@
 </script>
 
 <!-- class:fullscreen={fullscreen && !stageOutput} -->
-<div class="center previewOutput" id={outputId} class:disabled style={style + ("; aspect-ratio: " + resolution.width + "/" + resolution.height + ";")} bind:offsetWidth={width} bind:offsetHeight={height}>
+<div class="center previewOutput" id={outputId} class:disabled class:hasPattern={onAir} style={style + ("; aspect-ratio: " + resolution.width + "/" + resolution.height + ";")} bind:offsetWidth={width} bind:offsetHeight={height}>
     {#if stageOutput}
         <StageLayout {outputId} stageId={stageOutput} preview={!disableTransitions} edit={false} />
     {:else}
@@ -92,6 +98,15 @@
         {#if !captured || !hadFrame}
             <div class="mirror" use:mirrorOutput={{ outputId, style: getStyleResolution(resolution, fullscreen ? width : resolution.width, fullscreen ? height : resolution.height, "fit"), preview: !disableTransitions }} />
         {/if}
+    {/if}
+
+    {#if onAir}
+        {@const { width, height } = onAir.config.canvas}
+        <div class="pattern">
+            <div style="aspect-ratio: {width} / {height};width: min(100cqw, {(100 * width) / height}cqh);">
+                <ProjectionPattern {...onAir} />
+            </div>
+        </div>
     {/if}
 
     {#if !fullscreen && $livePrepare[outputId]}
@@ -140,6 +155,22 @@
 
         /* disable e.g. YouTube video controls on hover */
         pointer-events: none;
+    }
+
+    .hasPattern {
+        position: relative;
+    }
+    /* the whole canvas, as the picture under it */
+    .pattern {
+        position: absolute;
+        inset: 0;
+        container-type: size;
+        pointer-events: none;
+
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background-color: black;
     }
 
     .blackOverlay {

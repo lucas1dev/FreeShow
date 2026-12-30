@@ -3,6 +3,7 @@ import { toApp } from ".."
 import { OUTPUT } from "../../types/Channels"
 import type { Output } from "../../types/Output"
 import type { ProjectionConfig } from "../../types/Projection"
+import type { ProjectionPatternId } from "../../types/projectionPatterns"
 import type { Message } from "../../types/Socket"
 import { CaptureHelper } from "../capture/CaptureHelper"
 import { OutputBounds } from "./helpers/OutputBounds"
@@ -54,6 +55,9 @@ export class OutputHelper {
                 if (ProjectionWindows.isUnconfirmed(data.id)) OutputHelper.Visibility.revertProjection(data.id)
             },
             PROJECTION_UNBLENDED: (data: { id: string; active: boolean }) => ProjectionWindows.showUnblended(data.id, data.active),
+            PROJECTION_PATTERN: (data: { id: string; pattern: ProjectionPatternId | null }) => ProjectionWindows.setPattern(data.id, data.pattern),
+            // from the page of the output, which can be made again at any time
+            PROJECTION_PATTERN_ASK: (data: { id: string }) => ProjectionWindows.sendPattern(data.id),
 
             FOCUS: (data: { id: string }) => OutputHelper.Lifecycle.focusOutput(data.id),
             // sent ahead of the change they reflect

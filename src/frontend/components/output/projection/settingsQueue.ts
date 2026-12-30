@@ -2,8 +2,9 @@
 // and its settings on an older frame would move the picture for an instant.
 
 import type { ProjectionConfig, Size } from "../../../../types/Projection"
+import type { ProjectionPatternId } from "../../../../types/projectionPatterns"
 
-export type ProjectorSettings = { projectorId: string; config: ProjectionConfig }
+export type ProjectorSettings = { projectorId: string; config: ProjectionConfig; pattern?: ProjectionPatternId }
 
 const MAX_WAIT_MS = 1000
 // when new sizes keep coming and no frame follows

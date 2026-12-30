@@ -5,6 +5,7 @@
     import type { Resolution } from "../types/Settings"
     import { getResolution } from "./components/helpers/output"
     import Output from "./components/output/Output.svelte"
+    import OutputPattern from "./components/output/projection/OutputPattern.svelte"
     import { getStyleResolution } from "./components/slide/getStyleResolution"
     import StageLayout from "./components/stage/StageLayout.svelte"
     import { currentWindow, livePrepare, outputs, presenting, special, styles } from "./stores"
@@ -157,6 +158,10 @@
     <!-- black overlay for live preparation/changes -->
     {#if $livePrepare[outputId]}
         <div class="blackOverlay" transition:fade></div>
+    {/if}
+
+    {#if $outputs[outputId]?.projection?.enabled}
+        <OutputPattern {outputId} />
     {/if}
 
     <!-- preload CMGSans font -->

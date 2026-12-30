@@ -102,7 +102,7 @@ test("corners and mesh are adjusted in the settings while the projector shows it
     const openGeometry = async () => {
         await main.locator('button[data-title^="Settings"]').click()
         await button("Outputs").first().click()
-        await expect(step("Verification")).toBeDisabled()
+        await expect(step("Verification")).toBeEnabled()
         await step("Geometry").click()
         await expect(main.getByRole("slider")).toHaveCount(4) // the corners come first
         await main.locator(".columns").getByRole("button", { name: "P2" }).click()

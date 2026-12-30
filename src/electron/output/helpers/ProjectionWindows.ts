@@ -2,6 +2,7 @@ import { BrowserWindow, screen, type BrowserWindowConstructorOptions, type WebCo
 import { getMainWindow, loadWindowContent, toApp } from "../.."
 import { OUTPUT } from "../../../types/Channels"
 import { PROJECTION_CONFIRM_MS, blockingIssues, canChangeWhileOn, changesDisplay, projectionIssues, projectorTargetId, type DisplaysInUse, type ProjectionConfig, type ProjectionEnvironment, type ProjectorConfig, type Rect } from "../../../types/Projection"
+import type { ProjectionPatternId } from "../../../types/projectionPatterns"
 import { CaptureHelper } from "../../capture/CaptureHelper"
 import { outputOptions } from "../../utils/windowOptions"
 import { OutputHelper } from "../OutputHelper"
@@ -23,6 +24,8 @@ export class ProjectionWindows {
     private static windows = new Map<string, ProjectorWindow>()
     // settings nobody confirmed yet, with the ones to go back to; before: null when the projectors were off
     private static unconfirmed = new Map<string, { timer: RevertTimer; before: ProjectionConfig | null }>()
+    // test patterns on air, of outputs with projector windows. Never saved
+    private static patterns = new Map<string, ProjectionPatternId>()
     // the main window, once the interface asked for the displays, and what it was told
     private static followed: BrowserWindow | null = null
     private static sentOperatorDisplayId = ""
@@ -118,9 +121,32 @@ export class ProjectionWindows {
         for (const { ready, window } of this.windowsOf(outputId)) if (ready && !window.isDestroyed()) window.webContents.send(OUTPUT, { channel: "PROJECTION_UNBLENDED", data: active })
     }
 
+    /** null: back to the content. The interface shows what the state says, not what it asked for */
+    static setPattern(outputId: string, pattern: ProjectionPatternId | null) {
+        if (!this.hasWindows(outputId) || this.patternOnAir(outputId) === pattern) return
+
+        if (pattern) this.startPattern(outputId, pattern)
+        else this.endPattern(outputId)
+        this.sendConfigs(outputId)
+        OutputVisibility.sendProjectionState(outputId)
+    }
+
+    static patternOnAir(outputId: string): ProjectionPatternId | null {
+        return this.patterns.get(outputId) || null
+    }
+
+    /** to the page of the output, which draws every pattern but the grid */
+    static sendPattern(outputId: string) {
+        const config = this.configs.get(outputId)
+        if (config) OutputHelper.Send.sendToWindow(outputId, { channel: "PROJECTION_PATTERN", data: { pattern: this.patternOnAir(outputId), config } })
+    }
+
     /** the page of the interface went away: what the projectors only show while it asks for it has nobody left to end it */
     private static endTransient() {
-        for (const outputId of this.configs.keys()) this.showUnblended(outputId, false)
+        for (const outputId of this.configs.keys()) {
+            this.showUnblended(outputId, false)
+            this.setPattern(outputId, null)
+        }
     }
 
     /** a window without its display closes, before the system drops it over the operator's controls */
@@ -134,6 +160,7 @@ export class ProjectionWindows {
 
     static hide(outputId: string) {
         this.confirm(outputId) // nothing to go back to
+        this.endPattern(outputId)
         if (!this.configs.delete(outputId)) return
 
         this.windowsOf(outputId).forEach((a) => this.close(a))
@@ -223,6 +250,7 @@ export class ProjectionWindows {
 
     // opens, closes or moves only the windows whose display changed; the others just get the new settings
     private static apply(outputId: string, config: ProjectionConfig) {
+        const before = this.configs.get(outputId)
         this.configs.set(outputId, config)
 
         const operatorDisplayId = this.operatorDisplayId()
@@ -240,8 +268,11 @@ export class ProjectionWindows {
 
         for (const projector of this.windowsOf(outputId)) {
             if (!config.projectors.some((a) => a.id === projector.projectorId)) this.close(projector)
-            else if (projector.ready) this.sendConfig(projector)
         }
+        if (!this.hasWindows(outputId)) this.endPattern(outputId)
+        // only when it has to be drawn in another way: the page is busy with the picture while something is adjusted
+        else if (this.patternOnAir(outputId) && !isSameCanvas(before, config)) this.sendPattern(outputId)
+        this.sendConfigs(outputId)
         this.updateRenderRate(outputId)
     }
 
@@ -304,9 +335,25 @@ export class ProjectionWindows {
 
     // for changes nobody asked for here
     private static windowsChanged(outputId: string) {
-        // nothing left to confirm; going back later would turn projectors on or off by itself
-        if (!this.hasWindows(outputId)) this.confirm(outputId)
+        if (!this.hasWindows(outputId)) {
+            // nothing left to confirm; going back later would turn projectors on or off by itself
+            this.confirm(outputId)
+            this.endPattern(outputId)
+        }
         OutputVisibility.sendProjectionState(outputId)
+    }
+
+    private static startPattern(outputId: string, pattern: ProjectionPatternId) {
+        this.patterns.set(outputId, pattern)
+        RenderGroups.setAlone(outputId, true) // an equal output would show it too
+        this.sendPattern(outputId)
+    }
+
+    // the caller tells the projectors, if there are any left, and the interface
+    private static endPattern(outputId: string) {
+        if (!this.patterns.delete(outputId)) return
+        this.sendPattern(outputId)
+        RenderGroups.setAlone(outputId, false)
     }
 
     private static close(projector: ProjectorWindow) {
@@ -379,12 +426,22 @@ export class ProjectionWindows {
         return this.windows.get(projector.targetId) === projector && !projector.window.isDestroyed()
     }
 
+    private static sendConfigs(outputId: string) {
+        for (const projector of this.windowsOf(outputId)) if (projector.ready && !projector.window.isDestroyed()) this.sendConfig(projector)
+    }
+
     private static sendConfig(projector: ProjectorWindow) {
-        const config = this.configs.get(outputIdOf(projector.targetId))
-        if (config) projector.window.webContents.send(OUTPUT, { channel: "PROJECTION", data: { projectorId: projector.projectorId, config } })
+        const outputId = outputIdOf(projector.targetId)
+        const config = this.configs.get(outputId)
+        const pattern = this.patterns.get(outputId)
+        if (config) projector.window.webContents.send(OUTPUT, { channel: "PROJECTION", data: { projectorId: projector.projectorId, config, pattern } })
     }
 
     private static updateRenderRate(outputId: string) {
         CaptureHelper.updateRenderRate(RenderGroups.rendererOf(outputId))
     }
+}
+
+function isSameCanvas(a: ProjectionConfig | undefined, b: ProjectionConfig): boolean {
+    return a?.arrangement === b.arrangement && a.canvas.width === b.canvas.width && a.canvas.height === b.canvas.height
 }

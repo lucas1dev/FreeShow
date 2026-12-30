@@ -20,7 +20,7 @@
     export let outputId: string
     export let projection: ProjectionConfig
 
-    const dispatch = createEventDispatcher<{ screens: null }>()
+    const dispatch = createEventDispatcher<{ screens: null; verification: null }>()
 
     $: config = validBlending(projection)
     $: isOn = !!$outputs[outputId]?.enabled && !!projectionInUse(outputId, $outputState)
@@ -109,6 +109,9 @@
             <T id="actions.reset" />
         </MaterialButton>
         <UnblendedButton {outputId} disabled={!isOn} />
+        <MaterialButton variant="contained" style="margin-inline-start: auto;" on:click={() => dispatch("verification")}>
+            <T id="projection.next_verification" />
+        </MaterialButton>
     </div>
 {/if}
 

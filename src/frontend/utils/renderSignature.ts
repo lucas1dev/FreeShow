@@ -28,7 +28,8 @@ const CONTROL = new Set([
     "PROJECTION_START",
     "PROJECTION_CONFIRM",
     "PROJECTION_REVERT",
-    "PROJECTION_UNBLENDED"
+    "PROJECTION_UNBLENDED",
+    "PROJECTION_PATTERN"
 ])
 
 // output fields no page draws from; any other field counts, so a new field splits outputs

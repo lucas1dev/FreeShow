@@ -140,7 +140,8 @@ export class OutputVisibility {
         const config = ProjectionWindows.configInUse(id)
         const inUse = config ? { displays: ProjectionWindows.displaysInUse(id), config } : {}
         const revision = this.revisions.get(id)
-        return { id, active, ...inUse, ...(revision === undefined ? {} : { revision }) }
+        const pattern = ProjectionWindows.patternOnAir(id)
+        return { id, active, ...inUse, ...(revision === undefined ? {} : { revision }), ...(pattern && { pattern }) }
     }
 
     static resolveOutputBounds(output: Partial<Output> & { bounds: Rectangle; boundsLocked?: boolean; screen?: string | null }, autoPosition = false): Rectangle {

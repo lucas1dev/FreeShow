@@ -5,7 +5,7 @@ import { applyLayout, createProjection, setScreen, type DisplayInfo, type Projec
 // The rules of projectors that are on, with fake windows and displays. The real ones are in config/testing/outputs/projection*.test.ts
 
 // stack: the open windows, the one in front last
-const h = vi.hoisted(() => ({ displays: [] as any[], operator: 1, sent: [] as { channel: string; data: any }[], outputs: {} as { [id: string]: any }, stack: [] as any[], toPages: [] as [any, { channel: string; data: any }][], mainPage: {} as { [event: string]: (...args: any[]) => void }, createOutput: vi.fn() }))
+const h = vi.hoisted(() => ({ displays: [] as any[], operator: 1, sent: [] as { channel: string; data: any }[], outputs: {} as { [id: string]: any }, stack: [] as any[], toPages: [] as [any, { channel: string; data: any }][], toOutputs: [] as [string, { channel: string; data: any }][], alone: new Map<string, boolean>(), mainPage: {} as { [event: string]: (...args: any[]) => void }, createOutput: vi.fn() }))
 
 vi.mock("electron", () => {
     class BrowserWindow {
@@ -47,11 +47,11 @@ vi.mock("../..", () => {
 vi.mock("../../capture/CaptureHelper", () => ({ CaptureHelper: { MAX_CONFIGURABLE_FPS: 60, updateRenderRate: () => {} } }))
 vi.mock("../../blackmagic/bmdTalk", () => ({ initializeSender: () => {} }))
 vi.mock("../../utils/windowOptions", () => ({ outputOptions: {} }))
-vi.mock("../OutputHelper", () => ({ OutputHelper: { getOutput: (id: string) => h.outputs[id], setOutput: () => {}, Bounds: { updateBounds: () => {} }, Lifecycle: { requestRepaint: () => {}, createOutput: h.createOutput } } }))
+vi.mock("../OutputHelper", () => ({ OutputHelper: { getOutput: (id: string) => h.outputs[id], setOutput: () => {}, Bounds: { updateBounds: () => {} }, Lifecycle: { requestRepaint: () => {}, createOutput: h.createOutput }, Send: { sendToWindow: (id: string, message: any) => h.toOutputs.push([id, message]) } } }))
 vi.mock("./OutputAlwaysOnTop", () => ({ setOutputAlwaysOnTop: () => {}, useOutputPanel: () => false }))
 vi.mock("./OutputBounds", () => ({ OutputBounds: { disableWindowMoveListener: () => {}, updateBounds: () => {} } }))
 vi.mock("./OutputPresenter", () => ({ OutputPresenter: { connect: () => {}, disconnect: () => {}, resetWorker: () => {} } }))
-vi.mock("./RenderGroups", () => ({ RenderGroups: { rendererOf: () => "" } }))
+vi.mock("./RenderGroups", () => ({ RenderGroups: { rendererOf: () => "", setAlone: (id: string, alone: boolean) => h.alone.set(id, alone) } }))
 
 import { OutputValues } from "./OutputValues"
 import { OutputVisibility } from "./OutputVisibility"
@@ -149,6 +149,148 @@ describe("ver sem mesclagem", () => {
         navigate(false, false)
         navigate(true, true)
         expect(received()).toEqual([])
+    })
+})
+
+describe("padrão de teste", () => {
+    beforeEach(() => {
+        pagesReady()
+        h.toPages.length = 0
+        h.toOutputs.length = 0
+        h.alone.clear()
+    })
+
+    const onAir = () => lastState()?.pattern
+    /** what each projector page was last told */
+    const onProjectors = () => projectors().map((window) => h.toPages.filter(([to, a]) => to === window && a.channel === "PROJECTION").pop()?.[1].data)
+    /** what the page of the output was last told */
+    const onOutput = () => h.toOutputs.filter(([id, a]) => id === "pano" && a.channel === "PROJECTION_PATTERN").pop()?.[1].data
+
+    it("vai aos projetores, à página da saída e à interface, e troca na hora", () => {
+        for (const pattern of ["grid", "white"] as const) {
+            ProjectionWindows.setPattern("pano", pattern)
+            expect(onProjectors()).toEqual([
+                { projectorId: "p1", config, pattern },
+                { projectorId: "p2", config, pattern }
+            ])
+            expect(onOutput()).toEqual({ pattern, config })
+            expect(lastState()).toEqual({ id: "pano", active: true, displays: { p1: "2", p2: "3" }, config, pattern })
+            expect(h.alone.get("pano")).toBe(true) // an equal output would show it too
+        }
+    })
+
+    it("Parar: todos voltam ao conteúdo", () => {
+        ProjectionWindows.setPattern("pano", "white")
+        ProjectionWindows.setPattern("pano", null)
+        expect(onProjectors().map((a) => a.pattern)).toEqual([undefined, undefined])
+        expect(onOutput()).toEqual({ pattern: null, config })
+        expect(lastState()).toEqual({ id: "pano", active: true, displays: { p1: "2", p2: "3" }, config })
+        expect(h.alone.get("pano")).toBe(false)
+    })
+
+    it("não começa sem projetores ligados, nem numa saída que não é panorâmica", () => {
+        ProjectionWindows.setPattern("primary", "white")
+        ProjectionWindows.hide("pano")
+        h.toOutputs.length = 0
+        ProjectionWindows.setPattern("pano", "white")
+        expect(h.toOutputs).toEqual([])
+
+        ProjectionWindows.show("pano", config)
+        OutputVisibility.sendProjectionState("pano")
+        expect(onAir()).toBeUndefined()
+    })
+
+    it("uma página que carrega de novo recebe o mesmo que as outras", () => {
+        ProjectionWindows.setPattern("pano", "grid")
+        h.toPages.length = 0
+        ProjectionWindows.pageReady(projectors()[1].webContents)
+        expect(onProjectors()).toEqual([undefined, { projectorId: "p2", config, pattern: "grid" }])
+
+        // the page of the output asks for it
+        h.toOutputs.length = 0
+        ProjectionWindows.sendPattern("pano")
+        expect(onOutput()).toEqual({ pattern: "grid", config })
+    })
+
+    it("sem padrão, a página da saída que pergunta recebe nenhum", () => {
+        ProjectionWindows.sendPattern("pano")
+        expect(onOutput()).toEqual({ pattern: null, config })
+        ProjectionWindows.sendPattern("primary")
+        expect(h.toOutputs).toHaveLength(1)
+    })
+
+    it("fica no ar com os ajustes, com outra pergunta, e quando a página da saída é feita de novo", () => {
+        ProjectionWindows.setPattern("pano", "motion")
+        h.toOutputs.length = 0
+        const adjusted = { ...config, gamma: 1.8 }
+        setValue(adjusted) // also how the main process reacts while the page is made again
+        expect(lastState()).toMatchObject({ config: adjusted, pattern: "motion" })
+        expect(onProjectors().map((a) => a.pattern)).toEqual(["motion", "motion"])
+        // the page that draws the output gets nothing while something is dragged
+        expect(h.toOutputs).toEqual([])
+
+        const column = applyLayout(config, { arrangement: "column" })
+        setValue(column)
+        expect(onOutput()).toEqual({ pattern: "motion", config: column })
+
+        OutputVisibility.tryProjection({ id: "pano", config: setScreen(column, "p2", display(4)) })
+        OutputVisibility.revertProjection("pano")
+        expect(onAir()).toBe("motion")
+    })
+
+    const ends: { [name: string]: () => void } = {
+        "ao desligar os projetores": () => {
+            ProjectionWindows.hide("pano")
+            OutputVisibility.sendProjectionState("pano")
+        },
+        "quando a pergunta sem resposta os desliga": () => {
+            ProjectionWindows.hide("pano")
+            OutputVisibility.tryProjection({ id: "pano", config })
+            ProjectionWindows.setPattern("pano", "white")
+            expect(onAir()).toBe("white")
+            vi.advanceTimersByTime(15_000)
+        },
+        "quando as telas somem": () => {
+            connect(1)
+            ProjectionWindows.syncDisplays()
+        },
+        "quando o sistema fecha as janelas": closeWindows,
+        "quando nenhum projetor tem mais tela": () => void OutputVisibility.tryProjection({ id: "pano", config: setScreen(setScreen(config, "p1", null), "p2", null) }),
+        "quando a saída deixa de ser panorâmica": () => OutputVisibility.updateProjection("pano", { invisible: true }),
+        "quando a saída é removida": () => OutputVisibility.updateProjection("pano", null)
+    }
+    for (const [name, end] of Object.entries(ends)) {
+        it(`acaba ${name}, e ligar de novo mostra o conteúdo`, () => {
+            ProjectionWindows.setPattern("pano", "white")
+            expect(onAir()).toBe("white")
+            end()
+            expect(lastState()).toEqual({ id: "pano", active: false })
+            expect(onOutput()).toMatchObject({ pattern: null })
+            expect(h.alone.get("pano")).toBe(false)
+
+            connect(1, 2, 3, 4)
+            ProjectionWindows.show("pano", config)
+            pagesReady()
+            expect(onProjectors().map((a) => a.pattern)).toEqual([undefined, undefined])
+        })
+    }
+
+    it("com um projetor ainda ligado, continua", () => {
+        ProjectionWindows.setPattern("pano", "white")
+        projectors()[0].destroy()
+        expect(lastState()).toMatchObject({ active: true, displays: { p2: "3" }, pattern: "white" })
+    })
+
+    it("acaba quando a página da interface cai ou recarrega", () => {
+        ProjectionWindows.followEnvironment()
+        const goAway = [() => h.mainPage["render-process-gone"]({}, { reason: "crashed" }), () => h.mainPage["did-start-navigation"]({ isMainFrame: true, isSameDocument: false })]
+        for (const leave of goAway) {
+            ProjectionWindows.setPattern("pano", "black")
+            leave()
+            expect(onProjectors().map((a) => a.pattern)).toEqual([undefined, undefined])
+            expect(onOutput()).toMatchObject({ pattern: null })
+            expect(lastState()).toEqual({ id: "pano", active: true, displays: { p1: "2", p2: "3" }, config })
+        }
     })
 })
 

@@ -1,4 +1,5 @@
 import type { DisplaysInUse, ProjectionConfig } from "./Projection"
+import type { ProjectionPatternId } from "./projectionPatterns"
 import type { Cropping, Resolution } from "./Settings"
 import type { OutBackground, OutScene, OutSlide, OutTransition } from "./Show"
 
@@ -41,7 +42,7 @@ export interface Output {
 }
 
 /** `displays` and `config`: what the projectors use, while a panoramic output is on; `revision`: of the last settings the main process got */
-export type OutputState = { id: string; active: boolean | "invisible"; displays?: DisplaysInUse; config?: ProjectionConfig; revision?: number }
+export type OutputState = { id: string; active: boolean | "invisible"; displays?: DisplaysInUse; config?: ProjectionConfig; revision?: number; pattern?: ProjectionPatternId }
 
 export interface SyncedOutputs {
     [id: string]: string

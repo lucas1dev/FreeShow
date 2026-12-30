@@ -16,6 +16,8 @@ export class RenderGroups {
     private static changedAt = new Map<string, number>()
     // outputs with an offscreen page (own offscreen window or capture surface)
     private static renderable = new Set<string>()
+    // outputs that show something the signatures do not know, as a test pattern
+    private static alone = new Set<string>()
     // id -> the id whose page it shows (itself when it renders its own)
     private static renderer = new Map<string, string>()
     // registration order, so renderer choice is stable
@@ -103,6 +105,14 @@ export class RenderGroups {
         this.recompute()
     }
 
+    /** renders for itself until it is over, also when its page is made again */
+    static setAlone(id: string, alone: boolean) {
+        if (alone === this.alone.has(id)) return
+        if (alone) this.alone.add(id)
+        else this.alone.delete(id)
+        this.recompute()
+    }
+
     /** next message seq for this output */
     static stamp(id: string): number {
         const seq = (this.sent.get(id) || 0) + 1
@@ -140,7 +150,7 @@ export class RenderGroups {
     private static groupKey(id: string): string | null {
         const cls = this.classes.get(id)
         const sig = this.signatures.get(id)
-        return cls === undefined || sig === undefined || !this.renderable.has(id) ? null : `${cls}\n${sig}`
+        return cls === undefined || sig === undefined || !this.renderable.has(id) || this.alone.has(id) ? null : `${cls}\n${sig}`
     }
 
     private static recompute() {

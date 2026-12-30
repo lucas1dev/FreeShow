@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { applyLayout, createProjection, setRegion, type ProjectionConfig, type ProjectorConfig } from "../../../../types/Projection"
+import type { ProjectionPatternId } from "../../../../types/projectionPatterns"
 import { WARPED_CELLS, buildMesh, moveCorner, moveMeshPoint } from "../../../../types/projectionGeometry"
 import { ProjectionRenderer } from "./ProjectionRenderer"
 
@@ -193,6 +194,32 @@ describe("ProjectionRenderer", () => {
         renderer.refresh(null, (now += 16))
         expect(lastUniforms).toEqual(blended)
         expect(drawn).toHaveLength(3)
+    })
+
+    it("a grade é desenhada aqui, na cor de cada projetor; os outros padrões vêm no quadro", () => {
+        const renderer = createDrawing()
+        const show = (projectorId: string, pattern?: ProjectionPatternId) => {
+            renderer.configure({ projectorId, config: first, pattern })
+            renderer.refresh(null, (now += 16))
+            return lastUniforms
+        }
+
+        expect(lastUniforms.gridSquare).toEqual([0])
+        expect(show("p1", "grid")).toMatchObject({ canvasSize: [3552, 1080], gridSquare: [120], gridColor: [0, 1, 1], gridCircle: [960, 540, 378] })
+        expect(show("p2", "grid")).toMatchObject({ gridSquare: [120], gridColor: [1, 0, 0], gridCircle: [2592, 540, 378] })
+        expect(show("p1", "white").gridSquare).toEqual([0])
+        show("p1", "grid")
+        expect(show("p1").gridSquare).toEqual([0])
+        expect(drawn).toHaveLength(5)
+    })
+
+    it("um projetor que troca de tela virtual com a grade no ar continua com ela", () => {
+        const renderer = createDrawing()
+        renderer.configure({ projectorId: "p1", config: first, pattern: "grid" })
+        renderer.configure({ projectorId: "p1", config: wider, pattern: "grid" })
+        renderer.refresh(null, (now += 16))
+        renderer.refresh(frameOf(wider), (now += 16))
+        expect(lastUniforms).toMatchObject({ canvasSize: [3640, 1080], gridSquare: [120] })
     })
 
     describe("geometria", () => {

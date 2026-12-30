@@ -3,6 +3,7 @@
 import { BLEND_CURVES, validBlending, type ProjectorConfig, type Size } from "../../../../types/Projection"
 import { WARPED_CELLS, buildMesh, isWarped, meshTriangles, validGeometry } from "../../../../types/projectionGeometry"
 import { projectorEdges, withoutBlending } from "../../../../types/projectionMath"
+import { gridCircle, gridColor, gridSquare } from "../../../../types/projectionPatterns"
 import type { StreamFrame } from "../../drawer/live/streamCanvas"
 import { SettingsQueue, isSameSize, type ProjectorSettings } from "./settingsQueue"
 
@@ -19,7 +20,7 @@ void main() {
     gl_Position = vec4(place.x * 2.0 - 1.0, 1.0 - place.y * 2.0, 0.0, 1.0);
 }`
 
-// The formulas of projectionMath.ts, under the same names: change both together.
+// The formulas of projectionMath.ts and projectionPatterns.ts, under the same names: change both together.
 // Ranges are (start, end) in canvas px, along the arrangement axis
 const FRAGMENT_SHADER = `
 precision highp float;
@@ -35,6 +36,11 @@ uniform int curve; // index in BLEND_CURVES
 uniform float gamma;
 uniform vec3 gain; // with the brightness
 uniform float blackLevel;
+// the test pattern "grid", in canvas px
+uniform float gridSquare; // 0: the picture is shown
+uniform vec2 canvasSize;
+uniform vec3 gridColor;
+uniform vec3 gridCircle; // x, y, radius
 
 float blendWeight(float t) {
     float x = clamp(t, 0.0, 1.0);
@@ -62,14 +68,29 @@ vec3 outputLevel(vec3 signal, float black) {
     return black + (1.0 - black) * signal;
 }
 
-void main() {
+vec3 picture() {
     float position = dot(point, canvasAlong);
 
     // presented frames are always BGRA (senderWorker.ts)
     // cos(0) can be a bit above 1, and a negative number has no power
     float weight = clamp(projectorWeight(position), 0.0, 1.0);
     vec3 signal = texture2D(frame, point).bgr * pow(weight, 1.0 / gamma) * gain;
-    vec3 color = outputLevel(signal, projectorBlack(position));
+    return outputLevel(signal, projectorBlack(position));
+}
+
+float lineCoverage(float away) {
+    return clamp(2.0 - away, 0.0, 1.0);
+}
+
+vec3 gridLight(vec2 position) {
+    vec2 toLine = abs(fract((position - canvasSize * 0.5) / gridSquare) - 0.5) * gridSquare;
+    float line = lineCoverage(min(toLine.x, toLine.y));
+    float circle = lineCoverage(abs(distance(position, gridCircle.xy) - gridCircle.z));
+    return max(gridColor * line, circle);
+}
+
+void main() {
+    vec3 color = gridSquare > 0.0 ? gridLight(point * canvasSize) : picture();
 
     // no light past the edge of the canvas
     vec2 inside = step(vec2(0.0), point) * step(point, vec2(1.0));
@@ -103,8 +124,8 @@ export class ProjectionRenderer {
         private requestFrame: () => void
     ) {}
 
-    configure({ projectorId, config }: ProjectorSettings) {
-        this.settings.add({ projectorId, config: validGeometry(validBlending(config)) }, performance.now())
+    configure({ projectorId, config, pattern }: ProjectorSettings) {
+        this.settings.add({ projectorId, config: validGeometry(validBlending(config)), pattern }, performance.now())
     }
 
     showUnblended(isUnblended: boolean) {
@@ -214,6 +235,14 @@ export class ProjectionRenderer {
         gl.uniform1f(uniform("gamma"), gamma)
         gl.uniform3f(uniform("gain"), gain[0] * brightness, gain[1] * brightness, gain[2] * brightness)
         gl.uniform1f(uniform("blackLevel"), blackLevel)
+
+        // the other patterns are in the picture
+        gl.uniform1f(uniform("gridSquare"), settings.pattern === "grid" ? gridSquare(canvas) : 0)
+        if (settings.pattern !== "grid") return
+        const { x, y, radius } = gridCircle(config, index)
+        gl.uniform2f(uniform("canvasSize"), canvas.width, canvas.height)
+        gl.uniform3f(uniform("gridColor"), ...gridColor(index))
+        gl.uniform3f(uniform("gridCircle"), x, y, radius)
     }
 
     /// CONTEXT ///
