@@ -40,8 +40,8 @@ export interface Output {
     out?: OutData
 }
 
-/** `displays` and `config`: what the projectors use, while a panoramic output is on */
-export type OutputState = { id: string; active: boolean | "invisible"; displays?: DisplaysInUse; config?: ProjectionConfig }
+/** `displays` and `config`: what the projectors use, while a panoramic output is on; `revision`: of the last settings the main process got */
+export type OutputState = { id: string; active: boolean | "invisible"; displays?: DisplaysInUse; config?: ProjectionConfig; revision?: number }
 
 export interface SyncedOutputs {
     [id: string]: string

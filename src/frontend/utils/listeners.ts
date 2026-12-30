@@ -4,7 +4,7 @@ import { AudioPlayer } from "../audio/audioPlayer"
 import { midiInListen } from "../components/actions/midi"
 import { hidInListen } from "../components/actions/hid"
 import { getAllActiveOutputIds, getAllNormalOutputs, updateSyncedOutputs } from "../components/helpers/output"
-import { closeDeletedPanoramics, keepCanvasSize, keepDisplayButton } from "../components/helpers/projection"
+import { closeDeletedPanoramics, keepCanvasSize, keepDisplayButton, onlyProjectionChanged } from "../components/helpers/projection"
 import { loadShows } from "../components/helpers/setShow"
 import { getShowCacheId, syncCachedShows, updateCachedShow, updateCachedShows, updateShowsList } from "../components/helpers/show"
 import {
@@ -200,6 +200,7 @@ export function storeSubscriber() {
         if (await hasNewerUpdate("LISTENER_OUTPUTS", 1)) return
         // having more is probably better, but breaks some things including slide timeline updates
         // if (await hasNewerUpdate("LISTENER_OUTPUTS", 15)) return
+        if (onlyProjectionChanged(data)) return
 
         send(OUTPUT, ["OUTPUTS"], data)
         // used for stage mirror data

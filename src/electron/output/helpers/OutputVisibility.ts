@@ -10,6 +10,9 @@ import { OutputBounds } from "./OutputBounds"
 import { ProjectionWindows } from "./ProjectionWindows"
 
 export class OutputVisibility {
+    // of the last settings the interface sent for each panoramic output
+    private static revisions = new Map<string, number>()
+
     static async toggleOutputs(data: { outputs: (Output & { id: string })[]; state: boolean; force?: boolean; autoStartup?: boolean; autoPosition?: boolean }) {
         const newStates: OutputState[] = []
 
@@ -103,7 +106,9 @@ export class OutputVisibility {
     }
 
     /** from the settings: the projectors go back to how they were unless the operator confirms the picture */
-    static async tryProjection({ id, config, output }: { id: string; config: ProjectionConfig; output?: Output }) {
+    static async tryProjection({ id, config, output, revision }: { id: string; config: ProjectionConfig; output?: Output; revision?: number }) {
+        this.noteRevision(id, revision)
+
         // without the page of the output, the projectors would be on and black
         if (!this.hasWindow(id) && output) await OutputHelper.Lifecycle.createOutput({ ...output, id })
 
@@ -126,9 +131,16 @@ export class OutputVisibility {
         toApp(OUTPUT, { channel: "OUTPUT_STATE", data: [this.stateOf(id, ProjectionWindows.hasWindows(id))] })
     }
 
+    /** every state from here on says so: one that is still on its way to the interface is about older settings */
+    static noteRevision(id: string, revision: number | undefined) {
+        if (revision !== undefined) this.revisions.set(id, revision)
+    }
+
     private static stateOf(id: string, active: OutputState["active"]): OutputState {
         const config = ProjectionWindows.configInUse(id)
-        return config ? { id, active, displays: ProjectionWindows.displaysInUse(id), config } : { id, active }
+        const inUse = config ? { displays: ProjectionWindows.displaysInUse(id), config } : {}
+        const revision = this.revisions.get(id)
+        return { id, active, ...inUse, ...(revision === undefined ? {} : { revision }) }
     }
 
     static resolveOutputBounds(output: Partial<Output> & { bounds: Rectangle; boundsLocked?: boolean; screen?: string | null }, autoPosition = false): Rectangle {

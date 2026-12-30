@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { applyLayout, blockingIssues, canChangeWhileOn, changesDisplay, createProjection, fontSizeRatioFor, isAutoLayout, physicalOverlap, projectionIssues, projectorTargetId, seamCuts, setRegion, setScreen, setSeam, validateProjection, type DisplayInfo } from "./Projection"
+import { applyLayout, blockingIssues, canChangeWhileOn, changesDisplay, createProjection, fontSizeRatioFor, isAutoLayout, moveSeamEdge, physicalOverlap, projectionIssues, projectorTargetId, seamCuts, setRegion, setScreen, setSeam, validateProjection, validBlending, type DisplayInfo } from "./Projection"
 
 function display(id: string, width = 1920, height = 1080, scaleFactor = 1, frequency = 60): DisplayInfo {
     return { id, label: `Display ${id}`, bounds: { x: 0, y: 0, width, height }, scaleFactor, frequency }
@@ -368,5 +368,66 @@ describe("fontSizeRatioFor", () => {
     it("mantém a letra do tamanho que teria em 1920 × 1080", () => {
         expect(fontSizeRatioFor({ width: 3552, height: 1080 })).toBe(54)
         expect(fontSizeRatioFor({ width: 1920, height: 1080 })).toBe(100)
+    })
+})
+
+describe("moveSeamEdge", () => {
+    const seam = (config = createProjection(), ...moves: ["start" | "end", number][]) => moves.reduce((a, [edge, position]) => moveSeamEdge(a, 0, edge, position), config).seams[0]
+    const narrow = setSeam(createProjection(), 0, { start: 1680, end: 1840 })
+
+    it("move uma borda e deixa a outra onde está", () => {
+        expect(seam(narrow, ["start", 1700])).toEqual({ start: 1700, end: 1840 })
+        expect(seam(narrow, ["end", 1800])).toEqual({ start: 1680, end: 1800 })
+    })
+
+    it("para na outra borda, sem empurrá-la, e na sobreposição", () => {
+        expect(seam(narrow, ["start", 5000])).toEqual({ start: 1832, end: 1840 })
+        expect(seam(narrow, ["end", 0])).toEqual({ start: 1680, end: 1688 })
+        expect(seam(narrow, ["start", 0])).toEqual({ start: 1632, end: 1840 })
+        expect(seam(narrow, ["end", 5000])).toEqual({ start: 1680, end: 1920 })
+    })
+
+    it("fica em pixels inteiros", () => {
+        expect(seam(narrow, ["start", 1700.4], ["end", 1799.6])).toEqual({ start: 1700, end: 1800 })
+    })
+
+    it("numa sobreposição menor que o mínimo não há o que mover", () => {
+        const tiny = applyLayout(createProjection(), { overlap: 4 })
+        expect(seam(tiny, ["start", 1918], ["end", 1917])).toEqual(tiny.seams[0])
+    })
+
+    it("sem sobreposição, nada muda", () => {
+        const apart = setRegion(createProjection(), "p2", { start: 2500, size: 1920 })
+        expect(moveSeamEdge(apart, 0, "start", 1000)).toEqual(apart)
+    })
+})
+
+describe("validBlending", () => {
+    const withValues = (values: object, brightness?: any) => {
+        const p = createProjection()
+        p.projectors[0].brightness = brightness ?? 1
+        return validBlending({ ...p, ...values })
+    }
+
+    it("não muda valores dentro das faixas", () => {
+        const p = { ...setSeam(createProjection(3), 1, { start: 3300, end: 3400 }), gamma: 1.85, blackLevel: 0.03, curve: "smooth" as const }
+        p.projectors[2].brightness = 0.94
+        expect(validBlending(p)).toEqual(p)
+    })
+
+    it("fora da faixa, vale o limite mais próximo", () => {
+        expect(withValues({ gamma: 0, blackLevel: -1 }, 0.1)).toMatchObject({ gamma: 1, blackLevel: 0, projectors: [{ brightness: 0.5 }, { brightness: 1 }] })
+        expect(withValues({ gamma: 9, blackLevel: 3 }, 94)).toMatchObject({ gamma: 3, blackLevel: 0.2, projectors: [{ brightness: 1 }, { brightness: 1 }] })
+    })
+
+    it("o que não é um número nem uma curva vira o padrão", () => {
+        for (const value of [undefined, null, NaN, "2"]) expect(withValues({ gamma: value, blackLevel: value, curve: value }, value ?? "")).toEqual(createProjection())
+    })
+
+    it("uma emenda impossível cabe na sobreposição, e uma que falta a ocupa inteira", () => {
+        expect(withValues({ seams: [{ start: 1700, end: 1700 }] }).seams).toEqual([{ start: 1700, end: 1708 }])
+        expect(withValues({ seams: [{ start: 0, end: 9000 }] }).seams).toEqual([{ start: 1632, end: 1920 }])
+        expect(withValues({ seams: [] }).seams).toEqual([{ start: 1632, end: 1920 }])
+        expect(withValues({ seams: [{ start: null, end: 1700 }] }).seams).toEqual([{ start: 1632, end: 1920 }])
     })
 })

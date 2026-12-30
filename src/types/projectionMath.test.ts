@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { applyLayout, createProjection, setRegion, setSeam } from "./Projection"
-import { blendSignal, blendWeight, outputLevel, projectorBlack, projectorWeight } from "./projectionMath"
+import { blendSignal, blendWeight, outputLevel, projectorBlack, projectorWeight, withoutBlending } from "./projectionMath"
 
 const CURVES = ["cosine", "linear", "smooth"] as const
 
@@ -88,4 +88,13 @@ describe("compensação de preto", () => {
         expect(at(1, [1632, 1900, 1920, 3263, 3264, 3551])).toEqual([0, 0, 0.03, 0.03, 0, 0])
         expect(at(2, [3264, 3551, 3552, 5000])).toEqual([0, 0, 0.03, 0.03])
     })
+})
+
+it("sem mesclagem, cada projetor dá toda a luz em toda parte, sem levantar o preto, e o resto fica", () => {
+    const p = { ...setSeam(createProjection(3), 0, { start: 1680, end: 1840 }), blackLevel: 0.03 }
+    p.projectors[1].brightness = 0.9
+    const plain = withoutBlending(p)
+    for (let x = 0; x <= p.canvas.width; x += 24) for (const i of [0, 1, 2]) expect([projectorWeight(plain, i, x), projectorBlack(plain, i, x)]).toEqual([1, 0])
+    expect(plain.projectors).toEqual(p.projectors)
+    expect(p.seams).toHaveLength(2)
 })

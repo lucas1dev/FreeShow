@@ -49,7 +49,10 @@ const setValues = {
 }
 
 export class OutputValues {
-    static updateValue({ id, key, value }: { id: string; key: string; value: any }) {
+    static updateValue({ id, key, value, revision }: { id: string; key: string; value: any; revision?: number }) {
+        // also when it is ignored: the interface waits for an answer to the last one
+        if (key === "projection") OutputVisibility.noteRevision(id, revision)
+
         const output = OutputHelper.getOutput(id)
         if (!output) return
         if (!(key in setValues)) return

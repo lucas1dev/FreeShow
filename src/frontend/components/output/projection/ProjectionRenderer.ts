@@ -1,7 +1,7 @@
 // Draws one projector's part of the virtual canvas with WebGL, at the display's own pixel count.
 
-import type { BlendCurve, Size } from "../../../../types/Projection"
-import { projectorEdges } from "../../../../types/projectionMath"
+import { BLEND_CURVES, validBlending, type Size } from "../../../../types/Projection"
+import { projectorEdges, withoutBlending } from "../../../../types/projectionMath"
 import type { StreamFrame } from "../../drawer/live/streamCanvas"
 import { SettingsQueue, type ProjectorSettings } from "./settingsQueue"
 
@@ -16,8 +16,6 @@ void main() {
     gl_Position = vec4(corner, 0.0, 1.0);
 }`
 
-const CURVES: BlendCurve[] = ["cosine", "linear", "smooth"]
-
 // The formulas of projectionMath.ts, under the same names: change both together.
 // Ranges are (start, end) in canvas px, along the arrangement axis
 const FRAGMENT_SHADER = `
@@ -30,7 +28,7 @@ uniform vec2 fadeIn;
 uniform vec2 fadeOut;
 uniform vec2 overlapBefore;
 uniform vec2 overlapAfter;
-uniform int curve; // index in CURVES
+uniform int curve; // index in BLEND_CURVES
 uniform float gamma;
 uniform vec3 gain; // with the brightness
 uniform float blackLevel;
@@ -87,6 +85,7 @@ export class ProjectionRenderer {
     private reportedFailure = false
 
     private settings = new SettingsQueue()
+    private isUnblended = false
     private frameSize: Size | null = null // of the last frame, which stays in the texture
     private drawn: ProjectorSettings | null = null // null: draw again, even without a new frame
 
@@ -96,8 +95,13 @@ export class ProjectionRenderer {
         private requestFrame: () => void
     ) {}
 
-    configure(settings: ProjectorSettings) {
-        this.settings.add(settings, performance.now())
+    configure({ projectorId, config }: ProjectorSettings) {
+        this.settings.add({ projectorId, config: validBlending(config) }, performance.now())
+    }
+
+    showUnblended(isUnblended: boolean) {
+        this.isUnblended = isUnblended
+        this.drawn = null
     }
 
     /** the window has another size */
@@ -145,7 +149,9 @@ export class ProjectionRenderer {
         gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4)
     }
 
-    private setUniforms(gl: WebGLRenderingContext, { projectorId, config }: ProjectorSettings) {
+    private setUniforms(gl: WebGLRenderingContext, settings: ProjectorSettings) {
+        const { projectorId } = settings
+        const config = this.isUnblended ? withoutBlending(settings.config) : settings.config
         const { canvas, arrangement, projectors, curve, gamma, blackLevel } = config
         const index = projectors.findIndex((a) => a.id === projectorId)
         const { region, gain, brightness } = projectors[index]
@@ -160,7 +166,7 @@ export class ProjectionRenderer {
         gl.uniform2f(uniform("fadeOut"), fadeOut.start, fadeOut.end)
         gl.uniform2f(uniform("overlapBefore"), overlapBefore.start, overlapBefore.end)
         gl.uniform2f(uniform("overlapAfter"), overlapAfter.start, overlapAfter.end)
-        gl.uniform1i(uniform("curve"), CURVES.indexOf(curve))
+        gl.uniform1i(uniform("curve"), BLEND_CURVES.indexOf(curve))
         gl.uniform1f(uniform("gamma"), gamma)
         gl.uniform3f(uniform("gain"), gain[0] * brightness, gain[1] * brightness, gain[2] * brightness)
         gl.uniform1f(uniform("blackLevel"), blackLevel)

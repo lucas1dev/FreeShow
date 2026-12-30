@@ -107,6 +107,11 @@ export class ProjectionWindows {
         return before
     }
 
+    /** to compare, while a button is pressed. Not a setting: nothing remembers it, and a page that starts is normal */
+    static showUnblended(outputId: string, active: boolean) {
+        for (const { ready, window } of this.windowsOf(outputId)) if (ready && !window.isDestroyed()) window.webContents.send(OUTPUT, { channel: "PROJECTION_UNBLENDED", data: active })
+    }
+
     /** a window without its display closes, before the system drops it over the operator's controls */
     static syncDisplays() {
         for (const outputId of this.configs.keys()) {

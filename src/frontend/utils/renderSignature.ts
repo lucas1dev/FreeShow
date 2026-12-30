@@ -27,7 +27,8 @@ const CONTROL = new Set([
     "RENDER_BUSY",
     "PROJECTION_START",
     "PROJECTION_CONFIRM",
-    "PROJECTION_REVERT"
+    "PROJECTION_REVERT",
+    "PROJECTION_UNBLENDED"
 ])
 
 // output fields no page draws from; any other field counts, so a new field splits outputs

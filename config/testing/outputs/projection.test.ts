@@ -279,6 +279,200 @@ test("the seam is blended, and a projector that loses WebGL gets it back", async
     })
 })
 
+test("the seam is adjusted in the settings while the projectors show it", async () => {
+    test.setTimeout(120_000)
+    const projection = createProjection()
+    app = await App.launch([{ id: "pano", name: "Panoramic", ...projection.canvas, fps: 60, style: "white", fields: { omt: false, projection } }], styles, { FS_PROJECTION_WINDOWED: "1" })
+    const main = await mainPage()
+    await waitFor("the output", 20_000, async () => !!(await offscreenWindow()))
+    await main.locator("#output_window_button").click()
+
+    const button = (text: string) => main.getByRole("button", { name: text })
+    const step = (name: string) => main.locator(".steps button", { hasText: name })
+    const field = (label: string) => main.locator(".textfield").filter({ has: main.locator("label", { hasText: label }) })
+    const input = (label: string) => field(label).locator("input[type=text]")
+    const type = async (label: string, value: number) => {
+        await input(label).fill(String(value))
+        await input(label).press("Enter")
+    }
+    const handle = (edge: "Start" | "End") => main.getByRole("slider", { name: `${edge} of the seam` })
+    const openBlending = async () => {
+        await main.locator('button[data-title^="Settings"]').click()
+        await button("Outputs").first().click()
+        // always starts at the first step
+        await expect(main.getByText("Virtual screen: 3552 × 1080 px")).toBeVisible()
+        await expect(step("Geometry")).toBeDisabled()
+        await step("Blending").click()
+    }
+
+    /** the fields, the handles and the light on both projectors say the same */
+    const showsSeam = async (start: number, end: number, gamma = projection.gamma) => {
+        await expect(input("Start (px)")).toHaveValue(String(start))
+        await expect(input("End (px)")).toHaveValue(String(end))
+        await expect(handle("Start")).toHaveAttribute("aria-valuenow", String(start))
+        await expect(handle("End")).toHaveAttribute("aria-valuenow", String(end))
+
+        const config = { ...setSeam(projection, 0, { start, end }), gamma }
+        const middle = Math.round((start + end) / 2)
+        const points = (index: number) => [start + 20, middle, end - 20].map((x) => x - projection.projectors[index].region.x).map((x): [[number, number], Rgb] => [[x, 540], blended(config, index, x, [255, 255, 255])])
+        const expected = [points(0), points(1)]
+        // the picture of a window can be half the size, and one pixel beside is another level
+        await waitFor(
+            `the seam from ${start} to ${end}`,
+            5_000,
+            () => projectorsMatch(4, expected),
+            async () => ({ expected, read: await readProjectors(expected.flat().map(([point]) => point)) })
+        )
+    }
+
+    // what the interface sends, and answers that take longer than usual, as on a busy computer
+    await app.app.evaluate(({ BrowserWindow, ipcMain }) => {
+        const values: any[] = ((globalThis as any).sentValues = [])
+        ;(globalThis as any).sentLists = 0
+        ipcMain.on("OUTPUT", (_e, message) => {
+            if (message.channel === "SET_VALUE") values.push(message.data.value)
+            if (message.channel === "OUTPUTS") (globalThis as any).sentLists++
+        })
+        const { webContents } = BrowserWindow.getAllWindows().find((window) => window.isVisible() && !window.isAlwaysOnTop())!
+        const send = webContents.send.bind(webContents)
+        webContents.send = (channel: string, message: any) => (message?.channel === "OUTPUT_STATE" ? void setTimeout(() => send(channel, message), 150) : send(channel, message))
+    })
+    const sentValues = () => app!.app.evaluate((): any[] => (globalThis as any).sentValues)
+    const sentLists = () => app!.app.evaluate((): number => (globalThis as any).sentLists)
+    await main.evaluate((notice) => {
+        ;(window as any).notices = 0
+        new MutationObserver((changes) => {
+            if (changes.some((change) => [...change.addedNodes].some((node) => node.textContent?.includes(notice)))) (window as any).notices++
+        }).observe(document.body, { childList: true, subtree: true })
+    }, "These changes are not on the projectors yet.")
+    const windowIds = () => app!.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().map((window) => window.id))
+
+    await openBlending()
+    const windows = await windowIds()
+    await showsSeam(1632, 1920)
+
+    await test.step("in the fields, which a start or an end cannot leave", async () => {
+        await type("Start (px)", 1680)
+        await type("End (px)", 1840)
+        await showsSeam(1680, 1840)
+        await expect(main.getByText("P1 turns off 80 px at the end. P2 turns off 48 px at the start.")).toBeVisible()
+        await type("Start (px)", 1900)
+        await showsSeam(1832, 1840)
+        await type("Start (px)", 1680)
+    })
+
+    await test.step("with the arrow keys", async () => {
+        await handle("Start").focus()
+        await main.keyboard.press("ArrowRight")
+        await main.keyboard.press("Shift+ArrowRight")
+        await showsSeam(1691, 1840)
+        await handle("End").focus()
+        await main.keyboard.press("ArrowLeft")
+        await main.keyboard.press("Shift+ArrowLeft")
+        await main.keyboard.press("Shift+ArrowLeft")
+        await showsSeam(1691, 1819)
+    })
+
+    await test.step("by dragging, live, up to the last position", async () => {
+        const before = (await sentValues()).length
+        const listsBefore = await sentLists()
+        const { x, y, width, height } = (await handle("End").locator(".knob").boundingBox())!
+        await main.mouse.move(x + width / 2, y + height / 2)
+        await main.mouse.down()
+        await main.mouse.move(x + width / 2 - 60, y + height / 2, { steps: 15 })
+        await main.mouse.move(x + width / 2 + 40, y + height / 2, { steps: 25 })
+        // the picture is the overlap of 288 px with as much on each side
+        const { width: viewWidth } = (await main.locator(".view").boundingBox())!
+        const last = Math.round(1819 + (40 * 3 * 288) / viewWidth)
+        await showsSeam(1691, last)
+        await main.mouse.up()
+        await main.mouse.move(x, y + 200)
+
+        const sent = (await sentValues()).slice(before)
+        expect(sent.length).toBeGreaterThan(3) // about 30 a second
+        expect(sent[sent.length - 1].seams).toEqual([{ start: 1691, end: last }])
+        expect(last).toBeGreaterThan(1840)
+        expect(await sentLists()).toBe(listsBefore) // they would take frames from the page of the output
+        await showsSeam(1691, last)
+        await main.waitForTimeout(300) // the last answers
+        expect(await main.evaluate(() => (window as any).notices)).toBe(0)
+        expect(await windowIds()).toEqual(windows)
+        await type("Start (px)", 1680)
+        await type("End (px)", 1840)
+        await type("Gamma", 1.8)
+        await showsSeam(1680, 1840, 1.8)
+    })
+
+    await test.step("without blending only while the button is held, and never saved", async () => {
+        const before = (await sentValues()).length
+        const unblended = button("View without blending")
+        const levels = (p1: number, p2: number) => projectorsMatch(2, [[[[1860, 540], gray(p1)]], [[[28, 540], gray(p2)]]])
+        const isPlain = () => waitFor("no blending", 3_000, () => levels(255, 255))
+        const isBlended = () => waitFor("blending again", 3_000, () => levels(0, 0))
+
+        await unblended.hover()
+        await main.mouse.down()
+        await isPlain()
+        await main.waitForTimeout(500)
+        expect(await levels(255, 255)).toBe(true)
+        await main.mouse.up()
+        await isBlended()
+
+        await unblended.focus()
+        await main.keyboard.down("Space")
+        await isPlain()
+        await main.keyboard.up("Space")
+        await isBlended()
+
+        await main.keyboard.down("Enter") // still focused
+        await isPlain()
+        await main.evaluate(() => window.dispatchEvent(new Event("blur")))
+        await isBlended()
+        await main.keyboard.up("Enter")
+
+        // the page goes away under the pointer
+        await main.mouse.down()
+        await isPlain()
+        await step("Screens").focus()
+        await main.keyboard.press("Enter")
+        await expect(unblended).toHaveCount(0)
+        await isBlended()
+        await main.mouse.up()
+        await step("Blending").click()
+
+        expect(await sentValues()).toHaveLength(before)
+        expect(await main.evaluate(() => (window as any).notices)).toBe(0)
+    })
+
+    await test.step("it is all still there after closing the settings", async () => {
+        await button("Show").first().click()
+        await openBlending()
+        await showsSeam(1680, 1840, 1.8)
+    })
+
+    await test.step("Reset only gives the seam its whole overlap back", async () => {
+        await button("Reset").click()
+        await showsSeam(1632, 1920, 1.8)
+        await expect(input("Gamma")).toHaveValue("1.8")
+    })
+
+    await test.step("projectors that do not overlap have no seam to adjust", async () => {
+        await main.locator("#output_window_button").click()
+        await main.locator("#output_window_button").click() // the first click only asks
+        await expect(button("View without blending")).toBeDisabled()
+
+        await step("Screens").click()
+        await main.getByRole("switch").filter({ hasText: "Adjust each projector" }).click()
+        await field("Start (px)").nth(1).locator("input[type=text]").fill("1920")
+        await field("Start (px)").nth(1).locator("input[type=text]").press("Enter")
+        await step("Blending").click()
+        await expect(main.getByText("P1 and P2 do not overlap, so there is no seam to adjust.")).toBeVisible()
+        await expect(input("Gamma")).toHaveCount(0)
+        await button("Go to Screens").click()
+        await expect(main.getByText("It does not overlap the previous projector.")).toBeVisible()
+    })
+})
+
 test("a panoramic output is created and turned on from the settings", async () => {
     test.setTimeout(120_000)
     app = await App.launch([{ id: "main", name: "Main", width: 1920, height: 1080, fps: 30, style: "halves", fields: { omt: false, invisible: false } }], styles, { FS_PROJECTION_WINDOWED: "1" })

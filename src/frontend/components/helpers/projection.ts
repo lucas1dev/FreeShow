@@ -57,6 +57,33 @@ export function hasUnappliedChanges(saved: ProjectionConfig, inUse: OutputState 
     return JSON.stringify(inUse.config) !== JSON.stringify(saved) || changesDisplay(saved, inUse.displays || {})
 }
 
+// about 30 times a second. Each time, the settings page is drawn again by the graphics card that also draws the projectors:
+// with every display frame, a computer that is busy with something else would drop frames on the wall
+const ADJUST_INTERVAL = 30 // ms
+
+const adjustments = new Map<string, ((config: ProjectionConfig) => ProjectionConfig)[]>()
+let lastAdjusted = -ADJUST_INTERVAL
+
+/** for changes that follow the pointer or a held key: saves in a display frame, with every change until then */
+export function adjustProjection(outputId: string, change: (config: ProjectionConfig) => ProjectionConfig) {
+    const waiting = adjustments.get(outputId)
+    if (waiting) return void waiting.push(change)
+
+    const changes = [change]
+    adjustments.set(outputId, changes)
+    requestAnimationFrame(function save(time) {
+        if (time - lastAdjusted < ADJUST_INTERVAL) return void requestAnimationFrame(save)
+        lastAdjusted = time
+
+        adjustments.delete(outputId)
+        const saved = get(outputs)[outputId]?.projection
+        if (!saved) return
+
+        const adjusted = changes.reduce((config, apply) => apply(config), saved)
+        saveProjection(outputId, adjusted)
+    })
+}
+
 export function saveProjection(outputId: string, config: ProjectionConfig) {
     const saved = get(outputs)[outputId]?.projection
     if (!saved || JSON.stringify(saved) === JSON.stringify(config)) return
@@ -76,15 +103,50 @@ export function applyProjection(outputId: string) {
         outputState.update((a) => a.map((state) => (state === inUse ? { ...state, config: projection } : state)))
         if (changesDisplay(projection, inUse.displays || {})) return startProjection(outputId, projection)
     }
-    send(OUTPUT, ["SET_VALUE"], { id: outputId, key: "projection", value: projection })
+    send(OUTPUT, ["SET_VALUE"], { id: outputId, key: "projection", value: projection, revision: nextRevision(outputId) })
 }
 
 /** turns the projectors on, or changes their displays, and asks if the picture appeared. The main process counts the time */
 export function startProjection(outputId: string, config: ProjectionConfig) {
     // the whole output, in case its window has to be made again
-    send(OUTPUT, ["PROJECTION_START"], { id: outputId, config, output: { ...get(outputs)[outputId], id: outputId } })
+    send(OUTPUT, ["PROJECTION_START"], { id: outputId, config, output: { ...get(outputs)[outputId], id: outputId }, revision: nextRevision(outputId) })
     popupData.set({ outputId, popupTitle: "projection.confirm_title" })
     activePopup.set("confirm_projection")
+}
+
+let revision = 0
+const lastSent: { [outputId: string]: number } = {}
+
+function nextRevision(outputId: string): number {
+    return (lastSent[outputId] = ++revision)
+}
+
+/** the state to keep: an answer from before the last settings sent says nothing about those, and their own is on its way */
+export function withLatestConfig(answer: OutputState, current: OutputState | undefined): OutputState {
+    const isLate = (answer.revision ?? 0) < (lastSent[answer.id] ?? 0)
+    return isLate && answer.config && current?.config ? { ...answer, config: current.config } : answer
+}
+
+let lastOutputs = { projections: "", others: "" }
+
+/**
+ * Whether nothing but the settings of a projection changed since the last call. Only the projectors use them, and they get their own message:
+ * during an adjustment, sending the whole list with every frame would take time from the page that draws the output
+ */
+export function onlyProjectionChanged(all: Outputs): boolean {
+    const outputList = Object.entries(all)
+    const hasProjection = outputList.some(([_, a]) => a.projection)
+    const projections = hasProjection ? JSON.stringify(outputList.map(([_, a]) => a.projection)) : ""
+    const others = hasProjection ? JSON.stringify(outputList.map(([id, { projection: _, ...output }]) => [id, output])) : ""
+
+    const isOnly = hasProjection && others === lastOutputs.others && projections !== lastOutputs.projections
+    lastOutputs = { projections, others }
+    return isOnly
+}
+
+/** to compare on the wall, while a button is pressed; never saved */
+export function showUnblended(outputId: string, active: boolean) {
+    send(OUTPUT, ["PROJECTION_UNBLENDED"], { id: outputId, active })
 }
 
 /** nobody confirmed the picture; config: the settings from before, or null when the projectors were off */

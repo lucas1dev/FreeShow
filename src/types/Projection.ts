@@ -46,6 +46,13 @@ export const MAX_PROJECTORS = 4 // wider canvases were never measured
 export const MAX_CANVAS = 16384 // px, the largest texture graphics cards commonly accept
 export const MIN_SEAM = 8
 export const MIN_REGION = 100
+export const BLEND_CURVES: BlendCurve[] = ["cosine", "linear", "smooth"]
+/** what the blending settings accept; the brightness is one per projector */
+export const BLEND_RANGES = {
+    gamma: { min: 1, max: 3 },
+    blackLevel: { min: 0, max: 0.2 },
+    brightness: { min: 0.5, max: 1 }
+}
 /** time to confirm that the picture appeared */
 export const PROJECTION_CONFIRM_MS = 15000
 
@@ -104,6 +111,41 @@ export function setSeam(config: ProjectionConfig, index: number, seam: Seam): Pr
     if (overlap.start < overlap.end) next.seams[index] = limitSeam(seam, overlap)
 
     return next
+}
+
+/** moves one edge of a seam; the other one stays, and stops it */
+export function moveSeamEdge(config: ProjectionConfig, index: number, edge: "start" | "end", position: number): ProjectionConfig {
+    const seam = config.seams[index]
+    const { min, max } = seamEdgeRange(config, index, edge)
+    return setSeam(config, index, { ...seam, [edge]: Math.max(min, Math.min(Math.round(position), max)) })
+}
+
+/** how far `moveSeamEdge` can take it */
+export function seamEdgeRange(config: ProjectionConfig, index: number, edge: "start" | "end"): { min: number; max: number } {
+    const overlap = physicalOverlap(config, index)
+    const { start, end } = config.seams[index]
+    const minimum = minimumSeam(overlap)
+    return edge === "start" ? { min: overlap.start, max: end - minimum } : { min: start + minimum, max: overlap.end }
+}
+
+/** the same settings, with every blending value usable: a saved file can have anything */
+export function validBlending(config: ProjectionConfig): ProjectionConfig {
+    const { gamma, blackLevel, brightness } = BLEND_RANGES
+    const seams = config.projectors.slice(1).map((_, i) => {
+        const seam = config.seams[i]
+        const overlap = physicalOverlap(config, i)
+        const isUsable = Number.isFinite(seam?.start) && Number.isFinite(seam?.end)
+        return isUsable && overlap.start < overlap.end ? limitSeam(seam, overlap) : isUsable ? seam : overlap
+    })
+
+    return {
+        ...config,
+        seams,
+        curve: BLEND_CURVES.includes(config.curve) ? config.curve : "cosine",
+        gamma: within(gamma, config.gamma, 2.2),
+        blackLevel: within(blackLevel, config.blackLevel, 0),
+        projectors: config.projectors.map((a) => ({ ...a, brightness: within(brightness, a.brightness, 1) }))
+    }
 }
 
 export function physicalOverlap(config: ProjectionConfig, index: number): Seam {
@@ -316,15 +358,23 @@ function carrySeams(previous: ProjectionConfig, next: ProjectionConfig, shift = 
 }
 
 function limitSeam(seam: Seam, overlap: Seam): Seam {
-    const minimum = Math.min(MIN_SEAM, overlap.end - overlap.start)
+    const minimum = minimumSeam(overlap)
     const start = Math.max(overlap.start, Math.min(seam.start, overlap.end - minimum))
     const end = Math.max(start + minimum, Math.min(seam.end, overlap.end))
 
     return { start, end }
 }
 
-// the seam needs the second projector to start and end after the first: not reversed, not contained
-function overlapsInOrder(config: ProjectionConfig, first: number, second: number): boolean {
+function minimumSeam(overlap: Seam): number {
+    return Math.min(MIN_SEAM, overlap.end - overlap.start)
+}
+
+function within({ min, max }: { min: number; max: number }, value: number, fallback: number): number {
+    return Number.isFinite(value) ? Math.max(min, Math.min(value, max)) : fallback
+}
+
+/** the seam needs the second projector to start and end after the first: not reversed, not contained */
+export function overlapsInOrder(config: ProjectionConfig, first: number, second: number): boolean {
     const { start, size } = axis(config)
     const a = config.projectors[first].region
     const b = config.projectors[second].region

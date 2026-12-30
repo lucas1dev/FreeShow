@@ -4,7 +4,7 @@
     import { translateText } from "../../../utils/language"
     import { confirmCustom } from "../../../utils/popup"
     import { toggleOutputs } from "../../helpers/output"
-    import { applyProjection, displayDetails, hasUnappliedChanges, identifyDisplays, issueText, projectionInUse, projectorLabel, saveProjection, sharedDisplayWarnings, sizeLabel, startProjection, visibleSeams } from "../../helpers/projection"
+    import { displayDetails, identifyDisplays, issueText, projectionInUse, projectorLabel, saveProjection, sharedDisplayWarnings, sizeLabel, startProjection, visibleSeams } from "../../helpers/projection"
     import T from "../../helpers/T.svelte"
     import InputRow from "../../input/InputRow.svelte"
     import Title from "../../input/Title.svelte"
@@ -14,6 +14,8 @@
     import MaterialTextInput from "../../inputs/MaterialTextInput.svelte"
     import MaterialToggleSwitch from "../../inputs/MaterialToggleSwitch.svelte"
     import ProjectionPreview from "./ProjectionPreview.svelte"
+    import ProjectionSlider from "./ProjectionSlider.svelte"
+    import UnappliedNotice from "./UnappliedNotice.svelte"
 
     export let outputId: string
     export let projection: ProjectionConfig
@@ -29,6 +31,7 @@
     $: isManual = projection.layout === "manual"
     $: projectorLength = projection.projectors[0].output[size]
     $: overlaps = projection.seams.map((_, i) => physicalOverlap(projection, i))
+    $: overlapShare = (overlap: number) => ` · ${Math.round((100 * overlap) / projectorLength)}%`
 
     // HINT
 
@@ -99,15 +102,11 @@
 {#key resetInputs}
     <InputRow>
         <MaterialDropdown label="projection.arrangement" value={projection.arrangement} options={arrangements} on:change={(e) => changeLayout({ arrangement: e.detail })} />
-        <div class="slider">
-            <MaterialNumberInput label="projection.projectors" value={projection.projectors.length} min={MIN_PROJECTORS} max={MAX_PROJECTORS} maxDecimals={0} on:change={(e) => changeLayout({ count: e.detail })} showSlider applyOnRelease />
-        </div>
+        <ProjectionSlider label="projection.projectors" value={projection.projectors.length} min={MIN_PROJECTORS} max={MAX_PROJECTORS} maxDecimals={0} on:change={(e) => changeLayout({ count: e.detail })} applyOnRelease />
         {#if isManual}
             <MaterialTextInput label="projection.overlap_calculated" value="{overlaps.map((a) => Math.max(0, a.end - a.start)).join(' · ')} px" disabled />
         {:else}
-            <div class="slider">
-                <MaterialNumberInput label="projection.overlap (px)" value={projection.overlap} min={MIN_SEAM} max={Math.floor(projectorLength / 2)} maxDecimals={0} suffix={(value) => `· ${Math.round((100 * value) / projectorLength)}%`} on:change={(e) => changeLayout({ overlap: e.detail })} showSlider applyOnRelease />
-            </div>
+            <ProjectionSlider label="projection.overlap (px)" value={projection.overlap} min={MIN_SEAM} max={Math.floor(projectorLength / 2)} maxDecimals={0} suffix={overlapShare} on:change={(e) => changeLayout({ overlap: e.detail })} applyOnRelease />
         {/if}
     </InputRow>
 
@@ -137,14 +136,7 @@
     {/each}
 </div>
 
-{#if hasUnappliedChanges(projection, inUse)}
-    <div class="unapplied">
-        <p>{translateText("projection.unapplied")}</p>
-        <MaterialButton variant="outlined" icon="check" disabled={!isReady} on:click={() => applyProjection(outputId)}>
-            <T id="projection.apply" />
-        </MaterialButton>
-    </div>
-{/if}
+<UnappliedNotice {outputId} {projection} />
 
 <div class="buttons">
     <MaterialButton variant="outlined" icon="screen" on:click={identifyDisplays}>
@@ -176,18 +168,6 @@
         text-align: end;
     }
 
-    /* the slider is always visible, after the number */
-    .slider {
-        width: 100%;
-    }
-    .slider:not(:first-child) {
-        border-left: 1px solid var(--primary-lighter);
-    }
-    .slider :global(.slider-wrapper) {
-        opacity: 1;
-        padding-left: 50%;
-    }
-
     .projectors {
         display: grid;
         grid-auto-flow: column;
@@ -213,22 +193,6 @@
     }
     .issue.warning {
         color: #e0bc50;
-    }
-
-    .unapplied {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 20px;
-
-        margin-top: 15px;
-        padding: 8px 8px 8px 0.75rem;
-        background-color: var(--primary-darkest);
-        border-inline-start: 3px solid #e0bc50;
-    }
-    .unapplied p {
-        font-size: 0.9em;
-        white-space: normal;
     }
 
     .buttons {

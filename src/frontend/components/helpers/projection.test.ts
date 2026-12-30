@@ -1,7 +1,7 @@
 import { get } from "svelte/store"
-import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import type { OutputState } from "../../../types/Output"
-import { applyLayout, createProjection, fontSizeRatioFor, setScreen, type DisplayInfo, type ProjectionConfig } from "../../../types/Projection"
+import { applyLayout, createProjection, fontSizeRatioFor, moveSeamEdge, setScreen, type DisplayInfo, type ProjectionConfig } from "../../../types/Projection"
 
 const h = vi.hoisted(() => ({ sent: [] as { channel: string; data: any }[] }))
 
@@ -15,7 +15,7 @@ vi.mock("./array", () => ({ clone: structuredClone }))
 vi.mock("./output", () => ({ getCurrentStyle: () => ({}), isDisplayOutput: (a: any) => !a.invisible || !!a.projection?.enabled }))
 
 import { activePopup, outputDisplay, outputs, outputState, projectionDisplays, styles } from "../../stores"
-import { applyProjection, closeDeletedPanoramics, hasUnappliedChanges, keepCanvasSize, keepDisplayButton, saveProjection, setupFor, sharedDisplayWarnings } from "./projection"
+import { adjustProjection, applyProjection, closeDeletedPanoramics, hasUnappliedChanges, keepCanvasSize, keepDisplayButton, onlyProjectionChanged, saveProjection, setupFor, sharedDisplayWarnings, withLatestConfig } from "./projection"
 
 const display = (id: number): DisplayInfo => ({ id: String(id), label: "ZH521", scaleFactor: 1, frequency: 60, bounds: { x: id * 2000, y: 0, width: 1920, height: 1080 } })
 const config = setScreen(setScreen(createProjection(), "p1", display(2)), "p2", display(3))
@@ -64,7 +64,7 @@ describe("mudanças que os projetores ignoraram", () => {
         h.sent.length = 0
 
         applyProjection("pano")
-        expect(h.sent.find((a) => a.channel === "PROJECTION_START")?.data).toEqual({ id: "pano", config: saved(), output: { ...get(outputs).pano, id: "pano" } })
+        expect(h.sent.find((a) => a.channel === "PROJECTION_START")?.data).toEqual({ id: "pano", config: saved(), output: { ...get(outputs).pano, id: "pano" }, revision: expect.any(Number) })
         expect(get(activePopup)).toBe("confirm_projection")
     })
 
@@ -270,5 +270,157 @@ describe("saída panorâmica que sai da lista", () => {
         expect(get(outputDisplay)).toBe(true)
         remove("pano")
         expect(get(outputDisplay)).toBe(false)
+    })
+})
+
+describe("ajuste contínuo", () => {
+    let frames: ((time: number) => void)[] = []
+    let time = 0 // goes on from one test to the next, as the clock of a page
+    const nextFrame = (ms = 1000 / 60) => {
+        time += ms
+        frames.splice(0).forEach((run) => run(time))
+    }
+    const drag = (position: number) => adjustProjection("pano", (a) => moveSeamEdge(a, 0, "start", position))
+    const sentStarts = () => h.sent.filter((a) => a.channel === "SET_VALUE").map((a) => a.data.value.seams[0].start)
+
+    beforeEach(() => {
+        frames = []
+        time += 1000
+        vi.stubGlobal("requestAnimationFrame", (run: (time: number) => void) => frames.push(run))
+    })
+    afterEach(() => vi.unstubAllGlobals())
+
+    it("envia no máximo uma vez por quadro da tela, e termina com o último valor", () => {
+        for (const position of [1640, 1650, 1660]) drag(position)
+        expect(h.sent).toEqual([])
+        nextFrame()
+        expect(sentStarts()).toEqual([1660])
+
+        drag(1670)
+        drag(1680)
+        for (let i = 0; i < 3; i++) nextFrame()
+        expect(sentStarts()).toEqual([1660, 1680])
+        expect(saved().seams[0].start).toBe(1680)
+        expect(frames).toEqual([])
+    })
+
+    it.each([60, 120])("num arraste contínuo a %i Hz, aplica 30 por segundo, sem atrasar o primeiro nem perder o último", (hertz) => {
+        for (let i = 1; i <= hertz; i++) {
+            drag(1640 + i)
+            nextFrame(1000 / hertz)
+            if (i === 1) expect(sentStarts()).toEqual([1641])
+        }
+        expect(sentStarts().length).toBeGreaterThanOrEqual(29)
+        expect(sentStarts().length).toBeLessThanOrEqual(31)
+
+        while (frames.length) nextFrame(1000 / hertz)
+        expect(sentStarts().pop()).toBe(1640 + hertz)
+    })
+
+    it("cada ajuste parte do anterior, também no mesmo quadro", () => {
+        for (let i = 0; i < 3; i++) adjustProjection("pano", (a) => moveSeamEdge(a, 0, "start", a.seams[0].start + 1))
+        adjustProjection("pano", (a) => ({ ...a, gamma: 1.8 }))
+        nextFrame()
+        expect(saved()).toMatchObject({ gamma: 1.8, seams: [{ start: 1635, end: 1920 }] })
+    })
+
+    it("não perde o que mudou em outro lugar enquanto esperava", () => {
+        drag(1700)
+        saveProjection("pano", { ...saved(), blackLevel: 0.1 })
+        nextFrame()
+        expect(saved()).toMatchObject({ blackLevel: 0.1, seams: [{ start: 1700 }] })
+    })
+
+    it("uma saída apagada enquanto esperava não volta", () => {
+        drag(1700)
+        outputs.set({})
+        nextFrame()
+        expect(get(outputs)).toEqual({})
+        expect(channels()).not.toContain("SET_VALUE")
+    })
+})
+
+describe("lista de saídas enviada às páginas", () => {
+    const plain = { enabled: true, name: "Primary" }
+    const list = (projection: object, fields = {}) => ({ pano: { ...get(outputs).pano, projection: { ...config, ...projection }, ...fields }, plain }) as any
+
+    it("um ajuste da projeção não a reenvia; qualquer outra mudança, sim", () => {
+        expect(onlyProjectionChanged(list({}))).toBe(false)
+        expect(onlyProjectionChanged(list({ gamma: 1.8 }))).toBe(true)
+        expect(onlyProjectionChanged(list({ gamma: 1.9 }))).toBe(true)
+        expect(onlyProjectionChanged(list({ gamma: 2 }, { style: "other" }))).toBe(false)
+    })
+
+    it("nem segura um reenvio pedido sem mudança nenhuma", () => {
+        onlyProjectionChanged(list({}))
+        expect(onlyProjectionChanged(list({}))).toBe(false)
+    })
+
+    it("sem panorâmica, sempre envia", () => {
+        for (let i = 0; i < 2; i++) expect(onlyProjectionChanged({ plain } as any)).toBe(false)
+        expect(onlyProjectionChanged(list({}))).toBe(false)
+    })
+})
+
+describe("resposta atrasada do processo principal", () => {
+    const states: { [overlap: number]: ProjectionConfig } = Object.fromEntries([200, 220, 240].map((overlap) => [overlap, applyLayout(config, { overlap })]))
+    const revisions = () => h.sent.filter((a) => a.channel === "SET_VALUE" || a.channel === "PROJECTION_START").map((a) => a.data.revision)
+    // as receivers.ts does
+    const answer = (inUse: ProjectionConfig, revision?: number, displays: { [id: string]: string } = { p1: "2", p2: "3" }) => outputState.update((a) => [withLatestConfig({ id: "pano", active: true, displays, config: inUse, revision }, a[0])])
+
+    it("não traz de volta a configuração antiga, nem o tamanho da saída", () => {
+        saveProjection("pano", states[200])
+        saveProjection("pano", states[220])
+        saveProjection("pano", states[240])
+        const [first, second, third] = revisions()
+
+        for (const [inUse, revision] of [
+            [states[200], first],
+            [states[220], second],
+            [states[240], third]
+        ] as const) {
+            answer(inUse, revision)
+            expect(isPending()).toBe(false)
+            expect(get(outputs).pano.bounds).toEqual(boundsOf(states[240]))
+        }
+        expect(h.sent.filter((a) => a.channel === "UPDATE_BOUNDS")).toHaveLength(3)
+    })
+
+    it("nem uma de antes do primeiro ajuste, que não traz número", () => {
+        saveProjection("pano", states[200])
+        answer(config)
+        expect(isPending()).toBe(false)
+    })
+
+    it("mas a que responde ao último ajuste vale: recusado, a página avisa", () => {
+        saveProjection("pano", states[200])
+        saveProjection("pano", states[220])
+        answer(config, revisions()[1])
+        expect(isPending()).toBe(true)
+    })
+
+    it("uma atrasada ainda conta que um projetor perdeu a tela, ou que tudo desligou", () => {
+        saveProjection("pano", states[200])
+        saveProjection("pano", states[220])
+        const [first] = revisions()
+        answer(states[200], first, { p1: "2" })
+        expect(state()).toMatchObject({ displays: { p1: "2" }, config: states[220] })
+
+        outputState.update((a) => [withLatestConfig({ id: "pano", active: false, revision: first }, a[0])])
+        expect(state()).toMatchObject({ active: false })
+        expect(state()?.config).toBeUndefined()
+    })
+
+    it("a pergunta entra na mesma ordem", () => {
+        saveProjection("pano", states[200])
+        saveProjection("pano", setScreen(states[200], "p2", display(4)))
+        const [set, start] = revisions()
+        expect(channels().slice(-1)).toEqual(["PROJECTION_START"])
+        expect(start).toBeGreaterThan(set)
+    })
+
+    it("outras saídas não têm nada disso", () => {
+        const plain: OutputState = { id: "primary", active: true }
+        expect(withLatestConfig(plain, undefined)).toBe(plain)
     })
 })

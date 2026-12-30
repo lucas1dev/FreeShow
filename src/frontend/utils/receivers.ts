@@ -9,7 +9,7 @@ import { runAction } from "../components/actions/actions"
 import { getDynamicValue } from "../components/edit/scripts/itemHelpers"
 import { clone } from "../components/helpers/array"
 import { isDisplayOutput } from "../components/helpers/output"
-import { projectionReverted } from "../components/helpers/projection"
+import { projectionReverted, withLatestConfig } from "../components/helpers/projection"
 import { receiveMainGlobal } from "../IPC/main"
 import {
     actions,
@@ -120,7 +120,7 @@ const receiveOUTPUTasMAIN: any = {
             newStates.forEach((newState) => {
                 const stateIndex = a.findIndex((state) => state.id === newState.id)
                 if (stateIndex < 0) a.push(newState)
-                else a[stateIndex] = newState
+                else a[stateIndex] = withLatestConfig(newState, a[stateIndex])
             })
 
             // only enabled ones & shown on a display

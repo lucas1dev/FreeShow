@@ -5,11 +5,11 @@ import { applyLayout, createProjection, setScreen, type DisplayInfo, type Projec
 // The rules of projectors that are on, with fake windows and displays. The real ones are in config/testing/outputs/projection.test.ts
 
 // stack: the open windows, the one in front last
-const h = vi.hoisted(() => ({ displays: [] as any[], operator: 1, sent: [] as { channel: string; data: any }[], outputs: {} as { [id: string]: any }, stack: [] as any[], createOutput: vi.fn() }))
+const h = vi.hoisted(() => ({ displays: [] as any[], operator: 1, sent: [] as { channel: string; data: any }[], outputs: {} as { [id: string]: any }, stack: [] as any[], toPages: [] as [any, { channel: string; data: any }][], createOutput: vi.fn() }))
 
 vi.mock("electron", () => {
     class BrowserWindow {
-        webContents = { on: () => {}, send: () => {} }
+        webContents = { on: () => {}, send: (_id: string, message: any) => h.toPages.push([this, message]) }
         private destroyed = false
         private onClosed = () => {}
         constructor(private bounds: any) {}
@@ -44,6 +44,7 @@ vi.mock("../..", () => {
     return { getMainWindow: () => mainWindow, mainWindow, isMac: true, loadWindowContent: () => {}, toApp: (_id: string, message: any) => h.sent.push(message) }
 })
 vi.mock("../../capture/CaptureHelper", () => ({ CaptureHelper: { MAX_CONFIGURABLE_FPS: 60, updateRenderRate: () => {} } }))
+vi.mock("../../blackmagic/bmdTalk", () => ({ initializeSender: () => {} }))
 vi.mock("../../utils/windowOptions", () => ({ outputOptions: {} }))
 vi.mock("../OutputHelper", () => ({ OutputHelper: { getOutput: (id: string) => h.outputs[id], setOutput: () => {}, Bounds: { updateBounds: () => {} }, Lifecycle: { requestRepaint: () => {}, createOutput: h.createOutput } } }))
 vi.mock("./OutputAlwaysOnTop", () => ({ setOutputAlwaysOnTop: () => {}, useOutputPanel: () => false }))
@@ -51,6 +52,7 @@ vi.mock("./OutputBounds", () => ({ OutputBounds: { disableWindowMoveListener: ()
 vi.mock("./OutputPresenter", () => ({ OutputPresenter: { connect: () => {}, disconnect: () => {}, resetWorker: () => {} } }))
 vi.mock("./RenderGroups", () => ({ RenderGroups: { rendererOf: () => "" } }))
 
+import { OutputValues } from "./OutputValues"
 import { OutputVisibility } from "./OutputVisibility"
 import { ProjectionWindows } from "./ProjectionWindows"
 
@@ -96,6 +98,34 @@ describe("mudanças com os projetores ligados", () => {
         expect(lastState()).toEqual({ id: "pano", active: true, displays: { p1: "2", p2: "4" }, config: moved })
         OutputVisibility.revertProjection("pano")
         expect(lastState()).toEqual({ id: "pano", active: true, displays: { p1: "2", p2: "3" }, config })
+    })
+})
+
+describe("ver sem mesclagem", () => {
+    const received = () => h.toPages.filter(([_, a]) => a.channel === "PROJECTION_UNBLENDED").map(([window, a]) => [projectors().indexOf(window), a.data])
+    beforeEach(() => {
+        ProjectionWindows.pageReady(projectors()[0].webContents)
+        h.toPages.length = 0
+    })
+
+    it("vai só às páginas que já escutam, e não muda a configuração em uso", () => {
+        ProjectionWindows.showUnblended("pano", true)
+        ProjectionWindows.showUnblended("other", true)
+        ProjectionWindows.showUnblended("pano", false)
+        expect(received()).toEqual([
+            [0, true],
+            [0, false]
+        ])
+        expect(ProjectionWindows.configInUse("pano")).toEqual(config)
+        expect(h.sent).toEqual([])
+    })
+
+    it("uma página que carrega de novo começa normal", () => {
+        ProjectionWindows.showUnblended("pano", true)
+        h.toPages.length = 0
+        pagesReady()
+        expect(received()).toEqual([])
+        expect(h.toPages.map(([_, a]) => a.channel)).toEqual(["PROJECTION", "PROJECTION"])
     })
 })
 
@@ -308,5 +338,37 @@ describe("com outra saída ligada", () => {
     it("a saída recusada vai no aviso, para a interface abrir a tela dela", async () => {
         await OutputVisibility.toggleOutputs({ outputs: [pano, primaryOn(1)], state: true })
         expect(h.sent.find((a) => a.channel === "ALERT")?.data).toEqual({ message: "error.display", outputId: "primary" })
+    })
+})
+
+// last, because the number stays for the states after it
+describe("número do último ajuste recebido", () => {
+    const set = (value: ProjectionConfig, revision: number) => OutputValues.updateValue({ id: "pano", key: "projection", value, revision })
+    const wider = applyLayout(config, { overlap: 200 })
+    beforeEach(() => void (h.outputs.pano.invisible = true))
+
+    it("vai em todo estado, também quando o ajuste foi ignorado", () => {
+        set(wider, 7)
+        expect(lastState()).toMatchObject({ config: wider, revision: 7 })
+        set(setScreen(config, "p2", display(4)), 8)
+        expect(lastState()).toMatchObject({ config: wider, revision: 8 })
+
+        projectors()[0].destroy()
+        expect(lastState()).toMatchObject({ active: true, revision: 8 })
+    })
+
+    it("conta também o que chegou com os projetores desligados, ou sem a página da saída", async () => {
+        ProjectionWindows.hide("pano")
+        set(wider, 9)
+        delete h.outputs.pano
+        set(wider, 10)
+        h.outputs.pano = { window: new BrowserWindow({}) }
+        await OutputVisibility.tryProjection({ id: "pano", config })
+        expect(lastState()).toMatchObject({ active: true, revision: 10 })
+    })
+
+    it("a pergunta também leva o seu", () => {
+        OutputVisibility.tryProjection({ id: "pano", config: setScreen(config, "p2", display(4)), revision: 11 })
+        expect(lastState()).toMatchObject({ displays: { p1: "2", p2: "4" }, revision: 11 })
     })
 })

@@ -37,6 +37,11 @@ export function outputLevel(signal: number, black: number): number {
     return black + (1 - black) * signal
 }
 
+/** the same settings with the whole light of every projector everywhere, to compare */
+export function withoutBlending(config: ProjectionConfig): ProjectionConfig {
+    return { ...config, seams: [], blackLevel: 0 }
+}
+
 /** the seams of projector `index`, and the overlaps they are in. On a side without a neighbour, ranges the canvas never reaches */
 export function projectorEdges(config: ProjectionConfig, index: number) {
     const length = config.canvas[axis(config).size]

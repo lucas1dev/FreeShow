@@ -5,9 +5,11 @@ import { ProjectionRenderer } from "./ProjectionRenderer"
 // WebGL only takes note of what each picture is drawn with
 
 type Drawn = { frame: string; canvas: number; gamma: number }
+type Uniforms = { [name: string]: number[] }
 type FakeCanvas = ReturnType<typeof createCanvas>
 
 let drawn: Drawn[] = []
+let lastUniforms: Uniforms = {}
 let canvases: FakeCanvas[] = []
 let page: { append: (canvas: FakeCanvas) => void }
 let onPage: FakeCanvas[] = []
@@ -15,7 +17,7 @@ let requests = 0
 
 function createCanvas() {
     const listeners: { [type: string]: () => void } = {}
-    const uniforms: { [name: string]: number[] } = {}
+    const uniforms: Uniforms = {}
     const program = {}
     let isLost = false
     let frame = ""
@@ -33,7 +35,12 @@ function createCanvas() {
         uniform1f: (name: string | null, ...values: number[]) => name && (uniforms[name] = values),
         uniform2f: (name: string | null, ...values: number[]) => name && (uniforms[name] = values),
         texImage2D: (_target: number, _level: number, _format: number, width: number, height: number) => (frame = `${width}x${height}`),
-        drawArrays: () => !isLost && drawn.push({ frame, canvas: uniforms.canvasAlong[0], gamma: uniforms.gamma[0] })
+        uniform3f: (name: string | null, ...values: number[]) => name && (uniforms[name] = values),
+        drawArrays: () => {
+            if (isLost) return
+            drawn.push({ frame, canvas: uniforms.canvasAlong[0], gamma: uniforms.gamma[0] })
+            lastUniforms = { ...uniforms }
+        }
     }
     const canvas = {
         width: 0,
@@ -134,5 +141,33 @@ describe("ProjectionRenderer", () => {
         renderer.refresh(frameOf(first), now)
         refreshFor(3_000)
         expect(requests).toBe(4)
+    })
+
+    it("valores salvos fora da faixa não chegam à placa de vídeo", () => {
+        const renderer = createDrawing()
+        const [p1, p2] = first.projectors
+        renderer.configure({ projectorId: "p1", config: { ...first, gamma: 0, blackLevel: null as any, seams: [{ start: 1700, end: 1700 }], projectors: [{ ...p1, brightness: undefined as any }, p2] } })
+        renderer.refresh(null, (now += 16))
+        expect(lastUniforms).toMatchObject({ gamma: [1], blackLevel: [0], fadeOut: [1700, 1708], gain: [1, 1, 1] })
+    })
+
+    it("sem mesclagem: peso 1 e sem levantar o preto, com o brilho; depois volta, com quadro parado", () => {
+        const renderer = createDrawing()
+        const [p1, p2] = first.projectors
+        renderer.configure({ projectorId: "p1", config: { ...first, blackLevel: 0.03, projectors: [{ ...p1, brightness: 0.9 }, p2] } })
+        renderer.refresh(null, (now += 16))
+        const blended = lastUniforms
+        expect(blended).toMatchObject({ fadeOut: [1632, 1920], overlapAfter: [1632, 1920], blackLevel: [0.03], gain: [0.9, 0.9, 0.9] })
+
+        renderer.showUnblended(true)
+        renderer.refresh(null, (now += 16))
+        expect(lastUniforms.fadeOut[0]).toBeGreaterThan(3552)
+        expect(lastUniforms.overlapAfter[0]).toBeGreaterThan(3552)
+        expect(lastUniforms).toMatchObject({ blackLevel: [0], gain: [0.9, 0.9, 0.9] })
+
+        renderer.showUnblended(false)
+        renderer.refresh(null, (now += 16))
+        expect(lastUniforms).toEqual(blended)
+        expect(drawn).toHaveLength(3)
     })
 })

@@ -1,18 +1,31 @@
 <script lang="ts">
     import { onMount } from "svelte"
     import { Main } from "../../../../types/IPC/Main"
+    import { blockingIssues, projectionIssues } from "../../../../types/Projection"
     import { requestMain } from "../../../IPC/main"
     import { outputs, projectionDisplays } from "../../../stores"
+    import Icon from "../../helpers/Icon.svelte"
     import T from "../../helpers/T.svelte"
     import MaterialButton from "../../inputs/MaterialButton.svelte"
+    import ProjectionBlend from "./ProjectionBlend.svelte"
     import ProjectionScreens from "./ProjectionScreens.svelte"
 
     export let outputId: string
 
-    // only the first one exists so far
     const steps = ["screens", "geometry", "blending", "verification"]
+    const available = ["screens", "blending"] // the others do not exist yet
+
+    let current = "screens"
+    $: startOver(outputId)
+    function startOver(_outputId: string) {
+        current = "screens"
+    }
 
     $: projection = $outputs[outputId]?.projection
+
+    // a step before the current one, with nothing left to solve
+    $: hasScreens = !!projection && !!$projectionDisplays && !blockingIssues(projectionIssues(projection, $projectionDisplays)).length
+    $: done = current === "screens" || !hasScreens ? [] : ["screens"]
 
     onMount(async () => {
         if ($projectionDisplays) return
@@ -22,14 +35,18 @@
 
 <div class="steps">
     {#each steps as step, i}
-        <MaterialButton style="flex: 1;padding: 0.9rem 0.5rem;{i === 0 ? 'background-color: var(--primary-darkest);' : ''}" showHighlight isActive={i === 0} disabled={i > 0}>
-            <span class="number" class:active={i === 0}>{i + 1}</span>
+        <MaterialButton style="flex: 1;padding: 0.9rem 0.5rem;{step === current ? 'background-color: var(--primary-darkest);' : ''}" showHighlight isActive={step === current} disabled={!available.includes(step)} on:click={() => (current = step)}>
+            <span class="number" class:active={step === current}>
+                {#if done.includes(step)}<Icon id="check" size={0.8} white />{:else}{i + 1}{/if}
+            </span>
             <T id="projection.step_{step}" />
         </MaterialButton>
     {/each}
 </div>
 
-{#if projection}
+{#if projection && current === "blending"}
+    <ProjectionBlend {outputId} {projection} on:screens={() => (current = "screens")} />
+{:else if projection}
     <ProjectionScreens {outputId} {projection} />
 {/if}
 

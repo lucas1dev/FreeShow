@@ -33,7 +33,7 @@ export class OutputHelper {
             },
 
             UPDATE_BOUNDS: (data: { id: string; bounds: Rectangle }) => OutputHelper.Lifecycle.boundsChanged(data),
-            SET_VALUE: (data: { id: string; key: string; value: boolean | { key: string; value: boolean } }) => OutputHelper.Values.updateValue(data),
+            SET_VALUE: (data: { id: string; key: string; value: boolean | { key: string; value: boolean }; revision?: number }) => OutputHelper.Values.updateValue(data),
             TO_FRONT: (data: string) => OutputHelper.Bounds.moveToFront(data),
 
             STREAM_LAYER: (data: { id: string; active: boolean; source?: string; release?: boolean }) => OutputLifecycle.requestVideoLayer(data.id, !!data.active, data.source || "", !!data.release),
@@ -48,11 +48,12 @@ export class OutputHelper {
             // PREVIEW_BOUNDS: (data) => OutputHelper.Bounds.setPreviewBounds(data),
 
             // from the panoramic output settings; the on/off button uses TOGGLE_OUTPUTS and asks nothing
-            PROJECTION_START: (data: { id: string; config: ProjectionConfig; output?: Output }) => OutputHelper.Visibility.tryProjection(data),
+            PROJECTION_START: (data: { id: string; config: ProjectionConfig; output?: Output; revision?: number }) => OutputHelper.Visibility.tryProjection(data),
             PROJECTION_CONFIRM: (data: { id: string }) => ProjectionWindows.confirm(data.id),
             PROJECTION_REVERT: (data: { id: string }) => {
                 if (ProjectionWindows.isUnconfirmed(data.id)) OutputHelper.Visibility.revertProjection(data.id)
             },
+            PROJECTION_UNBLENDED: (data: { id: string; active: boolean }) => ProjectionWindows.showUnblended(data.id, data.active),
 
             FOCUS: (data: { id: string }) => OutputHelper.Lifecycle.focusOutput(data.id),
             // sent ahead of the change they reflect

@@ -37,7 +37,8 @@
             // sent before the first frame, and again whenever they change
             PROJECTION: (settings: ProjectorSettings) => {
                 if (settings.config.projectors.some((a) => a.id === settings.projectorId)) renderer?.configure(settings)
-            }
+            },
+            PROJECTION_UNBLENDED: (active: boolean) => renderer?.showUnblended(active)
         })
         requestAnimationFrame(present)
 

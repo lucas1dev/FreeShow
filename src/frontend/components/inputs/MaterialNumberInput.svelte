@@ -166,7 +166,7 @@
     <div class="input-wrapper">
         <input bind:this={inputElem} value={rawInput} type="text" {id} {placeholder} {disabled} {autofocus} {step} {min} {max} class="input edit" class:noValue={hideWhenZero && !padLength && !numberValue} on:keydown={handleKeyDown} on:input={handleInput} on:change={handleChange} inputmode="decimal" autocomplete="off" />
         {#if suffix}
-            <span class="suffix"><span>{rawInput}</span> {suffix(numberValue)}</span>
+            <span class="suffix"><span>{rawInput}</span>{suffix(numberValue)}</span>
         {/if}
 
         <div class="buttons">
