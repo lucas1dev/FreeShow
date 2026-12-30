@@ -12,18 +12,20 @@ export const ROOT = path.resolve(__dirname, "../../..")
 /** `fields`: any other output settings, replacing the ones an OMT output gets here */
 export type OutputSeed = { id: string; name: string; width: number; height: number; fps: number; style?: string; fields?: object }
 
+type Dirs = { store: tmp.DirResult; data: tmp.DirResult; chromium: tmp.DirResult }
+
 export class App {
     outputs: { [id: string]: string } = {}
     private constructor(
         public app: ElectronApplication,
         private port: number,
-        private dirs: tmp.DirResult[]
+        private dirs: Dirs,
+        private env: { [key: string]: string }
     ) {}
 
     static async launch(seeds: OutputSeed[], styles: object = {}, env: { [key: string]: string } = {}) {
-        const store = tmp.dirSync({ unsafeCleanup: true })
-        const data = tmp.dirSync({ unsafeCleanup: true })
-        const chromium = tmp.dirSync({ unsafeCleanup: true })
+        const [store, data, chromium] = Array.from({ length: 3 }, () => tmp.dirSync({ unsafeCleanup: true }))
+        const dirs = { store, data, chromium }
         const port = await freePort()
 
         const outputs = Object.fromEntries(
@@ -50,14 +52,41 @@ export class App {
         fs.writeFileSync(path.join(store.name, "settings.json"), JSON.stringify({ initialized: true, alertUpdates: false, language: "en", outputs, ports: { remote: 5510, stage: 5511, companion: port - 1 }, serverData: { companion: { enabled: true } } }))
         fs.writeFileSync(path.join(store.name, "settings_synced.json"), JSON.stringify({ styles }))
 
-        const app = await electron.launch({
+        const instance = new App(await App.start(dirs, env), port, dirs, env)
+        await instance.isReady()
+        return instance
+    }
+
+    private static start({ store, chromium }: Dirs, env: { [key: string]: string }) {
+        return electron.launch({
             args: [".", "--no-sandbox", `--user-data-dir=${chromium.name}`],
             cwd: ROOT,
             env: { ...process.env, NODE_ENV: "production", FS_MOCK_STORE_PATH: store.name, ...env }
         })
-        const instance = new App(app, port, [store, data, chromium])
-        await waitFor("the REST API to answer", 60_000, async () => (await instance.rest("get_output").catch(() => undefined)) !== undefined)
-        return instance
+    }
+
+    private async isReady() {
+        await waitFor("the REST API to answer", 60_000, async () => (await this.rest("get_output").catch(() => undefined)) !== undefined)
+    }
+
+    /** leaves as a person does, with the close button of the window or with Cmd+Q, and opens the app again with the same data */
+    async reopen(leave: "close button" | "quit") {
+        const child = this.app.process()
+        const helpers = childrenOf(child.pid)
+        const exited = new Promise((r) => child.once("exit", r))
+        const asked = this.app.evaluate(({ app, BrowserWindow }, leave) => {
+            if (leave === "quit") app.quit()
+            else
+                BrowserWindow.getAllWindows()
+                    .find((window) => window.getTitle().startsWith("FreeShow") && window.isVisible() && !window.isAlwaysOnTop())!
+                    .close()
+        }, leave)
+        asked.catch(() => {}) // it can be gone before it answers
+        await Promise.race([exited, new Promise((_, reject) => setTimeout(() => reject(new Error(`The app is still open 20 s after: ${leave}`)), 20_000))])
+        for (const pid of helpers) stop(pid)
+
+        this.app = await App.start(this.dirs, this.env)
+        await this.isReady()
     }
 
     async rest(action: string, data: object = {}) {
@@ -77,10 +106,10 @@ export class App {
             if (process.platform === "win32") spawn("taskkill", ["/pid", String(child.pid), "/T", "/F"])
             else child.kill("SIGKILL")
         }
-        // the quit flow also stops these: on macOS, the ones that announce FreeShow on the network
+        // on macOS, the ones that announce FreeShow on the network go on without it
         for (const pid of helpers) stop(pid)
         // Chromium can hold its cache files for a moment after exit
-        for (const dir of this.dirs) fs.rmSync(dir.name, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })
+        for (const dir of Object.values(this.dirs)) fs.rmSync(dir.name, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })
     }
 }
 

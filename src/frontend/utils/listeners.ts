@@ -4,7 +4,7 @@ import { AudioPlayer } from "../audio/audioPlayer"
 import { midiInListen } from "../components/actions/midi"
 import { hidInListen } from "../components/actions/hid"
 import { getAllActiveOutputIds, getAllNormalOutputs, updateSyncedOutputs } from "../components/helpers/output"
-import { closeDeletedPanoramics, keepCanvasSize, keepDisplayButton, onlyProjectionChanged } from "../components/helpers/projection"
+import { closeDeletedPanoramics, keepCanvasSize, keepDisplayButton, keepUnsaved, onlyProjectionChanged } from "../components/helpers/projection"
 import { keepPatternInSettings } from "../components/helpers/projectionPatterns"
 import { loadShows } from "../components/helpers/setShow"
 import { getShowCacheId, syncCachedShows, updateCachedShow, updateCachedShows, updateShowsList } from "../components/helpers/show"
@@ -192,6 +192,7 @@ export function storeSubscriber() {
         if (hasBook && hasChapter && hasVerses) send(REMOTE, ["ACTIVE_SCRIPTURE"], data)
     })
 
+    keepUnsaved()
     keepCanvasSize()
     keepDisplayButton()
     closeDeletedPanoramics()

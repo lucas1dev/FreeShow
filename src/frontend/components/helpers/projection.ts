@@ -5,7 +5,7 @@ import { get } from "svelte/store"
 import { OUTPUT } from "../../../types/Channels"
 import type { Output, Outputs, OutputState } from "../../../types/Output"
 import { canChangeWhileOn, changesDisplay, createProjection, fontSizeRatioFor, physicalOverlap, projectionIssues, type DisplayInfo, type ProjectionConfig, type ProjectionIssue, type ProjectorConfig, type Rect, type Seam, type Size } from "../../../types/Projection"
-import { activePopup, outputDisplay, outputs, outputState, popupData, projectionDisplays, styles } from "../../stores"
+import { activePopup, outputDisplay, outputs, outputState, popupData, projectionDisplays, saved, styles } from "../../stores"
 import { translateText } from "../../utils/language"
 import { send } from "../../utils/request"
 import { clone } from "./array"
@@ -175,6 +175,30 @@ function storeProjection(outputId: string, config: ProjectionConfig) {
     outputs.update((a) => {
         a[outputId].projection = config
         return a
+    })
+
+    // save.ts does not watch the outputs: without this, closing the app would lose the change without a word
+    hasUnsavedProjection = true
+    saved.set(false)
+}
+
+/// SAVING ///
+
+// a projection changed after the last save took its settings
+let hasUnsavedProjection = false
+
+/** a save starts, with every projection as it is now */
+export function projectionsTaken() {
+    hasUnsavedProjection = false
+}
+
+/**
+ * From now on, a changed projection stays unsaved until a save takes it. `saved` alone could lose it when the app closes:
+ * loading a show, or a save that started before the change, sets it back to true some time later. Once, in the main window.
+ */
+export function keepUnsaved() {
+    saved.subscribe((isSaved) => {
+        if (isSaved && hasUnsavedProjection) saved.set(false)
     })
 }
 

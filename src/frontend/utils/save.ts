@@ -8,6 +8,7 @@ import { stopMediaRecorder } from "../components/drawer/live/recorder"
 import { stopAllInteractions } from "../components/drawer/pages/interactions"
 import { clone, keysToID, removeDeleted } from "../components/helpers/array"
 import { isOutCleared, updateSyncedOutputs } from "../components/helpers/output"
+import { projectionsTaken } from "../components/helpers/projection"
 import { sendMain } from "../IPC/main"
 import {
     actionTags,
@@ -160,6 +161,7 @@ export function save(closeWhenFinished = false, customTriggers: SaveActions = {}
 
     // strip runtime state that should not save
     const sanitizedOutputs = clone(get(outputs))
+    projectionsTaken()
     Object.values(sanitizedOutputs).forEach((out: any) => {
         if (out.webrtcData) out.webrtcData.streaming = false
         if (out.rtmpData) out.rtmpData.streaming = false

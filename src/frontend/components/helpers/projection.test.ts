@@ -7,15 +7,15 @@ const h = vi.hoisted(() => ({ sent: [] as { channel: string; data: any }[] }))
 
 vi.mock("../../stores", async () => {
     const { writable } = await import("svelte/store")
-    return { activePopup: writable(null), outputDisplay: writable(false), outputs: writable({}), outputState: writable([]), popupData: writable({}), projectionDisplays: writable(null), styles: writable({}) }
+    return { activePopup: writable(null), outputDisplay: writable(false), outputs: writable({}), outputState: writable([]), popupData: writable({}), projectionDisplays: writable(null), saved: writable(true), styles: writable({}) }
 })
 vi.mock("../../utils/language", () => ({ translateText: (text: string, _: any, values: string[] = []) => [text, ...values].join(" ") }))
 vi.mock("../../utils/request", () => ({ send: (_id: string, [channel]: string[], data: any) => h.sent.push({ channel, data }) }))
 vi.mock("./array", () => ({ clone: structuredClone }))
 vi.mock("./output", () => ({ getCurrentStyle: () => ({}), isDisplayOutput: (a: any) => !a.invisible || !!a.projection?.enabled }))
 
-import { activePopup, outputDisplay, outputs, outputState, projectionDisplays, styles } from "../../stores"
-import { adjustProjection, applyProjection, closeDeletedPanoramics, hasUnappliedChanges, inAdjustFrame, keepCanvasSize, keepDisplayButton, onlyProjectionChanged, saveProjection, setupFor, sharedDisplayWarnings, withLatestConfig } from "./projection"
+import { activePopup, outputDisplay, outputs, outputState, projectionDisplays, saved as isSaved, styles } from "../../stores"
+import { adjustProjection, applyProjection, closeDeletedPanoramics, hasUnappliedChanges, inAdjustFrame, keepCanvasSize, keepDisplayButton, keepUnsaved, onlyProjectionChanged, projectionReverted, projectionsTaken, saveProjection, setupFor, sharedDisplayWarnings, withLatestConfig } from "./projection"
 
 const display = (id: number): DisplayInfo => ({ id: String(id), label: "ZH521", scaleFactor: 1, frequency: 60, bounds: { x: id * 2000, y: 0, width: 1920, height: 1080 } })
 const config = setScreen(setScreen(createProjection(), "p1", display(2)), "p2", display(3))
@@ -38,7 +38,50 @@ beforeEach(() => {
     connect(1, 1, 2, 3, 4)
     activePopup.set(null)
     turnedOn()
+    projectionsTaken()
+    isSaved.set(true)
     h.sent.length = 0
+})
+
+describe("aviso de que há algo a salvar", () => {
+    const wider = applyLayout(config, { overlap: 200 })
+    // as in storeSubscriber
+    beforeAll(() => keepUnsaved())
+
+    it("qualquer mudança da projeção o liga, também a que a resposta desfaz", () => {
+        saveProjection("pano", wider)
+        expect(get(isSaved)).toBe(false)
+
+        projectionsTaken()
+        isSaved.set(true)
+        projectionReverted({ id: "pano", config })
+        expect(get(isSaved)).toBe(false)
+    })
+
+    it("nada mudou: continua salvo", () => {
+        saveProjection("pano", structuredClone(config))
+        projectionReverted({ id: "pano", config: null })
+        projectionReverted({ id: "other", config })
+        expect(get(isSaved)).toBe(true)
+    })
+
+    it("quem marca tudo como salvo sem salvar, como ao carregar uma apresentação, não o apaga", () => {
+        saveProjection("pano", wider)
+        isSaved.set(true)
+        expect(get(isSaved)).toBe(false)
+    })
+
+    it("salvar o apaga; o que mudou depois de o salvamento começar fica para o próximo", () => {
+        saveProjection("pano", wider)
+        projectionsTaken()
+        isSaved.set(true)
+        expect(get(isSaved)).toBe(true)
+
+        projectionsTaken()
+        saveProjection("pano", config)
+        isSaved.set(true)
+        expect(get(isSaved)).toBe(false)
+    })
 })
 
 describe("mudanças que os projetores ignoraram", () => {
