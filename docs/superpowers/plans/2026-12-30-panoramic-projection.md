@@ -356,24 +356,23 @@ export class ProjectionRenderer {
 
 ---
 
-## Pendências que vieram do CP1 e do CP2
+## Pendências que vieram do CP1, do CP2 e do CP3
 
 Encontradas nas revisões e deixadas de propósito para a tarefa que mexe no mesmo ponto.
 
 | Tarefa | Pendência |
 |---|---|
-| 8 | Dividir `config/testing/outputs/projection.test.ts` por assunto antes de crescer mais |
-| 8 | Testar que o buffer do quadro é liberado mesmo quando o desenho falha |
-| 9 | A dica "O centro da imagem cai na emenda" volta a dizer "na etapa 4", e a dica da mesclagem volta a citar o branco dessa etapa |
-| 9 | Os padrões de teste também terminam em `ProjectionWindows.endTransient`, se a janela principal travar |
-| 11 | Com um projetor sem tela, o ajuste ao vivo não chega aos outros até clicar em "Aplicar" |
+| 10 | Perguntar antes de perder ajustes: mudar a sobreposição ou o número de projetores refaz a emenda, e tirar um projetor apaga a tela, os cantos e a malha dele. "Redefinir malha" também não pergunta |
+| 10 | Uma regra só para valores salvos inválidos: hoje `validBlending` e `validGeometry` são separadas, e nenhuma confere `gain` |
+| 11 | Um ajuste feito enquanto a saída é recriada se perde, e a tela diz que foi aplicado |
 | 12 | Decidir se o app desliga o bloqueio de WebGL do Chromium: hoje, duas falhas da placa de vídeo em 2 minutos deixam os projetores pretos por até 2 minutos |
 | 11 | Reabrir a tela que voltou precisa de caminho próprio: `ProjectionWindows.update` recusa troca de tela |
 | 11 | "Voltar agora" não desfaz quando "Aplicar" só reabriu um projetor que tinha perdido a janela |
-| 11 | O aviso "Estas mudanças ainda não estão nos projetores" fica errado quando só a tela caiu |
 | 11 | Antes: tirar de `OutputVisibility` as funções de tentar, reverter e informar o estado da projeção |
 | 11 | Uma confirmação de quadro atrasada pode chegar a uma conexão nova: no pior caso, um quadro cortado |
 | 12 | `show` não confere se há textura compartilhada; sem ela, os projetores ficam pretos |
+| 12 | Teste automático com duas saídas panorâmicas iguais e um padrão de teste em só uma |
+| Antes do CP4 | Na medida do Mac mini, olhar a queda de 60 para cerca de 59,5 quadros por segundo depois de 40 s. Acontece também sem ajuste de geometria |
 
 ## CP2: emenda invisível
 
@@ -461,9 +460,9 @@ Estado em 30/12/2026: código e testes automáticos prontos, app de teste gerado
 ### Task 8: Cantos e malha
 
 **Files:**
-- Modify: `src/types/projectionMath.ts`, `src/frontend/components/output/projection/ProjectionRenderer.ts`
-- Create: `src/frontend/components/settings/projection/ProjectionGeometry.svelte`
-- Test: `src/types/projectionMath.test.ts`
+- Modify: `src/frontend/components/output/projection/ProjectionRenderer.ts`
+- Create: `src/types/projectionGeometry.ts`, `src/frontend/components/settings/projection/ProjectionGeometry.svelte`, `GeometryEditor.svelte`
+- Test: `src/types/projectionGeometry.test.ts`
 
 **Interfaces:**
 - Produces:
@@ -472,10 +471,10 @@ Estado em 30/12/2026: código e testes automáticos prontos, app de teste gerado
 export type Homography = [number, number, number, number, number, number, number, number]
 export function solveHomography(corners: Corners): Homography | null // null: cantos cruzados ou área nula
 export function projectPoint(h: Homography, u: number, v: number): Point
-export function buildMesh(projector: ProjectorConfig, cols?: number, rows?: number): Float32Array // x, y, u, v por vértice; padrão 64 × 36
+export function buildMesh(projector: ProjectorConfig, cols?: number, rows?: number): Float32Array // x, y, u, v por vértice; padrão 64 × 40
 ```
 
-- [ ] **Step 1: Testes que falham**
+- [x] **Step 1: Testes que falham**
 
 ```ts
 it("leva cada canto ao lugar exato", () => {
@@ -490,7 +489,7 @@ it("recusa cantos cruzados", () => {
 })
 it("malha sem ajuste é a identidade", () => {
     const m = buildMesh(createProjection().projectors[0])
-    expect(m.length).toBe(65 * 37 * 4)
+    expect(m.length).toBe(65 * 41 * 4)
     expect([...m.slice(0, 2)]).toEqual([0, 0])
     expect([...m.slice(-4, -2)]).toEqual([1, 1])
 })
@@ -499,11 +498,11 @@ it("um ponto da malha move só a vizinhança", () => {
 })
 ```
 
-- [ ] **Step 2: Rodar, ver falhar, implementar, ver passar.** Com 64 × 36 células, o erro frente à homografia exata fica em 0,09 px no caso de teste.
-- [ ] **Step 3: Desenhar a malha.** `gl.TRIANGLES` com índice `Uint16`. Recalcular só quando a geometria mudar. Filtro `LINEAR` com ajuste, `NEAREST` sem ajuste e em escala 1:1.
-- [ ] **Step 4: Montar as telas 04 e 05.** Setas movem 1 px, com Shift 10 px. Cantos inválidos não são aplicados: a alça volta ao último valor válido. Trocar o tamanho da malha preserva a forma por reamostragem.
-- [ ] **Step 5: Rodar tudo.** Run: `npm run test:unit && npm run build && npx playwright test --config config/testing/outputs/playwright.config.ts projection`. Expected: PASS, inclusive os pixels da Tarefa 6.
-- [ ] **Step 6: Commit** `feat(projection): corner and mesh warping`
+- [x] **Step 2: Rodar, ver falhar, implementar, ver passar.** Com 64 × 40 células, o erro frente à homografia exata fica abaixo de 0,1 px no caso de teste, e cada ponto de uma malha de 9 × 9 cai em um vértice.
+- [x] **Step 3: Desenhar a malha.** `gl.TRIANGLES` com índice `Uint16`. Recalcular só quando a geometria mudar. Filtro `LINEAR` com ajuste, `NEAREST` sem ajuste e em escala 1:1.
+- [x] **Step 4: Montar as telas 04 e 05.** Setas movem 1 px, com Shift 10 px. Cantos inválidos não são aplicados: a alça volta ao último valor válido. Trocar o tamanho da malha preserva a forma por reamostragem.
+- [x] **Step 5: Rodar tudo.** Run: `npm run test:unit && npm run build && npx playwright test --config config/testing/outputs/playwright.config.ts projection`. Expected: PASS, inclusive os pixels da Tarefa 6.
+- [x] **Step 6: Commit** `feat(projection): corner and mesh warping`
 
 ### Task 9: Padrões de teste e roteiro (telas 07 e 08)
 
@@ -514,10 +513,10 @@ it("um ponto da malha move só a vizinhança", () => {
 **Interfaces:**
 - Produces: `type ProjectionPatternId = "grid" | "white" | "gray" | "black" | "ramp" | "motion"`, enviado em `PROJECTION` como `pattern?: ProjectionPatternId`
 
-- [ ] **Step 1: Desenhar os padrões.** A grade sai no shader, porque a cor muda por projetor: P1 `#1FB6D9`, P2 `#E04926`. Os outros cinco são desenhados na composição, para passar pelo mesmo caminho do conteúdo. A barra em movimento só testa a sincronia assim.
-- [ ] **Step 2: Avisar que está no ar.** O painel mostra "Padrão de teste no ar" e "Parar padrão". O padrão nunca é salvo e sai ao fechar as configurações, desligar a saída ou reabrir o app.
-- [ ] **Step 3: Teste.** Com `pattern: "white"`, a janela de P1 lê 255 em x = 100. Depois de desligar e ligar a saída, volta a mostrar o conteúdo.
-- [ ] **Step 4: Commit** `feat(projection): test patterns and checklist`
+- [x] **Step 1: Desenhar os padrões.** A grade sai no shader, porque a cor muda por projetor: P1 ciano puro `#00FFFF`, P2 vermelho puro `#FF0000`. As cores da interface (`#1FB6D9` e `#E04926`) somariam um cinza rosado na parede. No meio de cada sobreposição, os dois projetores desenham também uma cruz de 9 px: as linhas se repetem a cada 120 px, e sem a cruz um projetor um quadrado fora do lugar pareceria certo. Os outros cinco são desenhados na composição, para passar pelo mesmo caminho do conteúdo. A barra em movimento só testa a sincronia assim.
+- [x] **Step 2: Avisar que está no ar.** O painel mostra "Padrão de teste no ar" e "Parar padrão". O padrão nunca é salvo e sai ao fechar as configurações, desligar a saída ou reabrir o app.
+- [x] **Step 3: Teste.** Com `pattern: "white"`, a janela de P1 lê 255 em x = 100. Depois de desligar e ligar a saída, volta a mostrar o conteúdo.
+- [x] **Step 4: Commit** `feat(projection): test patterns and checklist`
 
 **➡ CHECKPOINT 3:** seguir o roteiro da tela 07 na parede, os cinco itens.
 

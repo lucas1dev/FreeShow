@@ -84,7 +84,7 @@ A saída panorâmica é uma saída `invisible` comum. Estilos, slides, NDI e gra
 
 ### Ordem dentro do shader
 
-1. **Geometria.** Uma malha de 64 × 36 células posiciona a imagem. Quatro cantos (homografia) mais deslocamento opcional por ponto.
+1. **Geometria.** Uma malha de 64 × 40 células posiciona a imagem. Quatro cantos (homografia) mais deslocamento opcional por ponto.
 2. **Amostragem** do recorte da tela virtual, com filtro linear.
 3. **Mesclagem:** `sinal = peso^(1/gama)`. O peso usa a posição na tela virtual, não a do projetor, em relação ao início e ao fim da emenda. Assim os dois lados são complementares no mesmo ponto da parede.
 4. **Brilho e ganho RGB** por projetor.
@@ -118,7 +118,7 @@ Uso o nome **Local** na interface porque **Perfis** já existe no FreeShow com o
 | 10 Calibração por local | Salvar, duplicar e reconhecer pelas telas conectadas |
 | 11 Desconectado | Diz o que caiu, o que conferir, e reconecta sozinho |
 
-Cores: P1 ciano e P2 vermelho. São complementares, então onde as grades coincidem na parede a linha fica branca.
+Cores: P1 ciano e P2 vermelho. São complementares, então onde as grades coincidem na parede a linha fica branca. Uma cruz grossa no meio de cada sobreposição confirma que não é o quadrado vizinho.
 
 ### Falhas
 
