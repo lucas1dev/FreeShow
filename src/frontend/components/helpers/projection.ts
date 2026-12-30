@@ -105,6 +105,20 @@ function storeProjection(outputId: string, config: ProjectionConfig) {
     })
 }
 
+/// DELETED ///
+
+/**
+ * From now on, a panoramic output that leaves the store (deleted, or its creation undone) is closed in the main process too:
+ * its projectors would have no button left. Other outputs are only closed when disabled. Once, in the main window.
+ */
+export function closeDeletedPanoramics() {
+    let panoramics: string[] = []
+    outputs.subscribe((a) => {
+        panoramics.filter((id) => !a[id]).forEach((id) => send(OUTPUT, ["REMOVE"], { id }))
+        panoramics = Object.keys(a).filter((id) => a[id].projection?.enabled)
+    })
+}
+
 /// OTHER OUTPUTS ///
 
 /**
@@ -116,9 +130,13 @@ export function keepDisplayButton() {
     outputState.subscribe(updateDisplayButton)
 }
 
+let hadPanoramic = false
 function updateDisplayButton() {
     const displayed = Object.entries(get(outputs)).filter(([_, a]) => a.enabled && isDisplayOutput(a))
-    if (!displayed.some(([_, a]) => a.projection?.enabled)) return
+    const hasPanoramic = displayed.some(([_, a]) => a.projection?.enabled)
+    // once more after the last one is gone: it may have been the only output that was on
+    if (!hasPanoramic && !hadPanoramic) return
+    hadPanoramic = hasPanoramic
 
     const isOn = (id: string) => get(outputState).find((a) => a.id === id)?.active === true
     outputDisplay.set(displayed.some(([id]) => isOn(id)))

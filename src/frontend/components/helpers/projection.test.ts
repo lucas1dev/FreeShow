@@ -15,7 +15,7 @@ vi.mock("./array", () => ({ clone: structuredClone }))
 vi.mock("./output", () => ({ getCurrentStyle: () => ({}), isDisplayOutput: (a: any) => !a.invisible || !!a.projection?.enabled }))
 
 import { activePopup, outputDisplay, outputs, outputState, projectionDisplays, styles } from "../../stores"
-import { applyProjection, hasUnappliedChanges, keepCanvasSize, keepDisplayButton, saveProjection, setupFor, sharedDisplayWarnings } from "./projection"
+import { applyProjection, closeDeletedPanoramics, hasUnappliedChanges, keepCanvasSize, keepDisplayButton, saveProjection, setupFor, sharedDisplayWarnings } from "./projection"
 
 const display = (id: number): DisplayInfo => ({ id: String(id), label: "ZH521", scaleFactor: 1, frequency: 60, bounds: { x: id * 2000, y: 0, width: 1920, height: 1080 } })
 const config = setScreen(setScreen(createProjection(), "p1", display(2)), "p2", display(3))
@@ -226,4 +226,49 @@ it("o palco nunca fica panorâmico, mesmo se pedirem", () => {
     expect(setupFor("normal", asked)).toEqual(asked)
     expect(setupFor("stage", asked)).toEqual({ localType: "window", networkType: "ndi" })
     expect(setupFor("stage", { localType: "", networkType: "ndi" })).toEqual({ localType: "", networkType: "ndi" })
+})
+
+describe("saída panorâmica que sai da lista", () => {
+    beforeAll(() => closeDeletedPanoramics())
+
+    const plain = { enabled: true, active: true, name: "Primary", bounds: { x: 0, y: 0, width: 1920, height: 1080 } } as any
+    // as history does: the same object, changed
+    const remove = (...ids: string[]) => ids.forEach((id) => outputs.update((a) => (delete a[id], a)))
+    const restore = (id: string, output: any) => outputs.update((a) => ({ ...a, [id]: output }))
+
+    it("é fechada no processo principal, uma vez", () => {
+        restore("primary", plain)
+        remove("pano")
+        remove("primary")
+        expect(h.sent).toEqual([{ channel: "REMOVE", data: { id: "pano" } }])
+    })
+
+    it("várias de uma vez, também uma desativada; as comuns ficam como eram", () => {
+        const { pano } = get(outputs)
+        outputs.set({ pano, second: { ...pano, enabled: false }, primary: plain })
+        remove("primary", "pano", "second")
+        expect(h.sent.map((a) => [a.channel, a.data.id])).toEqual([
+            ["REMOVE", "pano"],
+            ["REMOVE", "second"]
+        ])
+    })
+
+    it("desfazer não liga nada, e refazer fecha de novo", () => {
+        const { pano } = get(outputs)
+        remove("pano")
+        turnedOff()
+        h.sent.length = 0
+        restore("pano", pano)
+        expect(h.sent).toEqual([])
+        expect(state()?.active).toBe(false)
+        remove("pano")
+        expect(channels()).toEqual(["REMOVE"])
+    })
+
+    it("o botão da barra superior deixa de dizer que está ligado", () => {
+        restore("primary", plain)
+        expect(get(outputDisplay)).toBe(true)
+        remove("pano")
+        expect(get(outputDisplay)).toBe(false)
+    })
 })

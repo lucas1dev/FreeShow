@@ -206,6 +206,31 @@ test("a panoramic output is created and turned on from the settings", async () =
         await waitFor("the projector windows to close", 5_000, async () => (await windowCount()) === windowsWhenOff)
     })
 
+    await test.step("deleting the output closes its projectors, and undoing brings it back turned off", async () => {
+        const topBar = main.locator("#output_window_button")
+        const turnOn = async () => {
+            await button("Turn on projectors").click()
+            await waitFor("the picture on both projectors", 20_000, () => projectorsShow([[[100, 540], RED]], [[[1800, 540], GREEN]]))
+            await popup.getByText("Keep").click()
+            await expect(popup).toHaveCount(0)
+            await expect(topBar).toHaveClass(/\bon\b/)
+        }
+
+        await turnOn()
+        await main.locator(".tabs").getByText("Panoramic").click({ button: "right" })
+        await main.locator(".contextMenu").getByText("Delete").click()
+        await waitFor("the projector windows to close", 5_000, async () => !(await readProjectors([])).length)
+        await expect(topBar).toHaveClass(/\boff\b/)
+
+        await main.keyboard.press("ControlOrMeta+z")
+        await expect(button("Turn on projectors")).toBeVisible()
+        await expect(topBar).toHaveClass(/\boff\b/)
+        expect(await readProjectors([])).toHaveLength(0)
+        await turnOn()
+        await button("Turn off projectors").click()
+        await waitFor("the projector windows to close", 5_000, async () => (await windowCount()) === windowsWhenOff)
+    })
+
     await test.step("the seam hint needs a seam", async () => {
         const hint = main.getByText("The center of the picture falls on the seam.")
         await expect(hint).toBeVisible()

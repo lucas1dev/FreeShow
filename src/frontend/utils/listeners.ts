@@ -4,7 +4,7 @@ import { AudioPlayer } from "../audio/audioPlayer"
 import { midiInListen } from "../components/actions/midi"
 import { hidInListen } from "../components/actions/hid"
 import { getAllActiveOutputIds, getAllNormalOutputs, updateSyncedOutputs } from "../components/helpers/output"
-import { keepCanvasSize, keepDisplayButton } from "../components/helpers/projection"
+import { closeDeletedPanoramics, keepCanvasSize, keepDisplayButton } from "../components/helpers/projection"
 import { loadShows } from "../components/helpers/setShow"
 import { getShowCacheId, syncCachedShows, updateCachedShow, updateCachedShows, updateShowsList } from "../components/helpers/show"
 import {
@@ -193,6 +193,7 @@ export function storeSubscriber() {
 
     keepCanvasSize()
     keepDisplayButton()
+    closeDeletedPanoramics()
 
     outputs.subscribe(async (data) => {
         // wait in case multiple slide layers get activated right after each other - to reduce the amount of updates
