@@ -55,6 +55,6 @@ export class SettingsQueue {
     }
 }
 
-function isSameSize(a: Size, b: Size): boolean {
+export function isSameSize(a: Size, b: Size): boolean {
     return a.width === b.width && a.height === b.height
 }

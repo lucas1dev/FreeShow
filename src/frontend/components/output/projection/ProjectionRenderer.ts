@@ -1,19 +1,22 @@
 // Draws one projector's part of the virtual canvas with WebGL, at the display's own pixel count.
 
-import { BLEND_CURVES, validBlending, type Size } from "../../../../types/Projection"
+import { BLEND_CURVES, validBlending, type ProjectorConfig, type Size } from "../../../../types/Projection"
+import { buildMesh, isWarped, meshTriangles, validGeometry } from "../../../../types/projectionGeometry"
 import { projectorEdges, withoutBlending } from "../../../../types/projectionMath"
 import type { StreamFrame } from "../../drawer/live/streamCanvas"
-import { SettingsQueue, type ProjectorSettings } from "./settingsQueue"
+import { SettingsQueue, isSameSize, type ProjectorSettings } from "./settingsQueue"
 
+// `place`: where the projector shows this point of its picture (projectionGeometry.ts), both 0..1 from the top left.
 // `region`: the projector's part of the canvas (x, y, width, height). It and `point` are fractions of the canvas
 const VERTEX_SHADER = `
-attribute vec2 corner;
+attribute vec2 place;
+attribute vec2 picture;
 uniform vec4 region;
 varying vec2 point;
 
 void main() {
-    point = region.xy + vec2(corner.x + 1.0, 1.0 - corner.y) * 0.5 * region.zw;
-    gl_Position = vec4(corner, 0.0, 1.0);
+    point = region.xy + picture * region.zw;
+    gl_Position = vec4(place.x * 2.0 - 1.0, 1.0 - place.y * 2.0, 0.0, 1.0);
 }`
 
 // The formulas of projectionMath.ts, under the same names: change both together.
@@ -73,6 +76,10 @@ void main() {
     gl_FragColor = vec4(color * inside.x * inside.y, 1.0);
 }`
 
+// With these, every point of a mesh of 3, 5 or 9 points falls on a vertex. Between two, the projector would miss its exact place
+const WARPED_CELLS = { cols: 64, rows: 40 }
+const PLAIN_CELLS = { cols: 1, rows: 1 }
+
 // between attempts to get WebGL, which the system can refuse for a while after the graphics card restarted,
 // and between requests for a first frame
 const RETRY_MS = 1000
@@ -88,6 +95,9 @@ export class ProjectionRenderer {
     private isUnblended = false
     private frameSize: Size | null = null // of the last frame, which stays in the texture
     private drawn: ProjectorSettings | null = null // null: draw again, even without a new frame
+    private geometry = "" // in the graphics card
+    private isWarped = false
+    private triangles = 0
 
     /** `page`: gets the canvas while there is something to draw with; `requestFrame`: a still picture sends no frame by itself */
     constructor(
@@ -96,7 +106,7 @@ export class ProjectionRenderer {
     ) {}
 
     configure({ projectorId, config }: ProjectorSettings) {
-        this.settings.add({ projectorId, config: validBlending(config) }, performance.now())
+        this.settings.add({ projectorId, config: validGeometry(validBlending(config)) }, performance.now())
     }
 
     showUnblended(isUnblended: boolean) {
@@ -129,9 +139,14 @@ export class ProjectionRenderer {
 
     private upload(gl: WebGLRenderingContext, { xres, yres, data }: StreamFrame) {
         const pixels = data instanceof Uint8Array ? data : new Uint8Array(data)
-        if (this.frameSize?.width === xres && this.frameSize.height === yres) gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, xres, yres, gl.RGBA, gl.UNSIGNED_BYTE, pixels)
-        else gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, xres, yres, 0, gl.RGBA, gl.UNSIGNED_BYTE, pixels)
+        if (this.frameSize?.width === xres && this.frameSize.height === yres) {
+            gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, xres, yres, gl.RGBA, gl.UNSIGNED_BYTE, pixels)
+            return
+        }
+
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, xres, yres, 0, gl.RGBA, gl.UNSIGNED_BYTE, pixels)
         this.frameSize = { width: xres, height: yres }
+        this.drawn = null // the filter depends on it
     }
 
     private draw(gl: WebGLRenderingContext, settings: ProjectorSettings) {
@@ -144,9 +159,39 @@ export class ProjectionRenderer {
             gl.viewport(0, 0, width, height)
         }
 
-        if (settings !== this.drawn) this.setUniforms(gl, settings)
+        if (settings !== this.drawn) this.prepareSettings(gl, settings)
         this.drawn = settings
-        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4)
+        gl.clear(gl.COLOR_BUFFER_BIT) // no light around a warped picture
+        gl.drawElements(gl.TRIANGLES, this.triangles * 3, gl.UNSIGNED_SHORT, 0)
+    }
+
+    private prepareSettings(gl: WebGLRenderingContext, settings: ProjectorSettings) {
+        const projector = settings.config.projectors.find((a) => a.id === settings.projectorId)!
+        this.setGeometry(gl, projector)
+        this.setFilter(gl, projector, settings.config.canvas)
+        this.setUniforms(gl, settings)
+    }
+
+    private setGeometry(gl: WebGLRenderingContext, projector: ProjectorConfig) {
+        const geometry = JSON.stringify([projector.corners, projector.mesh])
+        if (geometry === this.geometry) return
+        this.geometry = geometry
+
+        this.isWarped = isWarped(projector)
+        const { cols, rows } = this.isWarped ? WARPED_CELLS : PLAIN_CELLS
+        gl.bufferData(gl.ARRAY_BUFFER, buildMesh(projector, cols, rows), gl.DYNAMIC_DRAW)
+        if (this.triangles === cols * rows * 2) return
+
+        this.triangles = cols * rows * 2
+        gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, meshTriangles(cols, rows), gl.DYNAMIC_DRAW)
+    }
+
+    // a picture that is neither warped nor scaled keeps its exact pixels
+    private setFilter(gl: WebGLRenderingContext, { region }: ProjectorConfig, canvas: Size) {
+        const isExact = !this.isWarped && isSameSize(region, gl.canvas) && isSameSize(canvas, this.frameSize!)
+        const filter = isExact ? gl.NEAREST : gl.LINEAR
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, filter)
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, filter)
     }
 
     private setUniforms(gl: WebGLRenderingContext, settings: ProjectorSettings) {
@@ -195,6 +240,8 @@ export class ProjectionRenderer {
             this.gl = null
             this.frameSize = null
             this.drawn = null
+            this.geometry = ""
+            this.triangles = 0
         })
         this.page.append(canvas)
         this.gl = gl
@@ -222,16 +269,17 @@ export class ProjectionRenderer {
         gl.useProgram(program)
         this.program = program
 
+        // as buildMesh writes them
         gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer())
-        gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW)
-        const corner = gl.getAttribLocation(program, "corner")
-        gl.enableVertexAttribArray(corner)
-        gl.vertexAttribPointer(corner, 2, gl.FLOAT, false, 0, 0)
+        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer())
+        ;["place", "picture"].forEach((name, i) => {
+            const attribute = gl.getAttribLocation(program, name)
+            gl.enableVertexAttribArray(attribute)
+            gl.vertexAttribPointer(attribute, 2, gl.FLOAT, false, 16, i * 8)
+        })
+        gl.clearColor(0, 0, 0, 1)
 
         gl.bindTexture(gl.TEXTURE_2D, gl.createTexture())
-        // linear: the region is scaled when the projector's size differs from its part of the canvas
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR)
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
 

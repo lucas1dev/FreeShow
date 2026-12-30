@@ -8,12 +8,13 @@
     import T from "../../helpers/T.svelte"
     import MaterialButton from "../../inputs/MaterialButton.svelte"
     import ProjectionBlend from "./ProjectionBlend.svelte"
+    import ProjectionGeometry from "./ProjectionGeometry.svelte"
     import ProjectionScreens from "./ProjectionScreens.svelte"
 
     export let outputId: string
 
     const steps = ["screens", "geometry", "blending", "verification"]
-    const available = ["screens", "blending"] // the others do not exist yet
+    const available = ["screens", "geometry", "blending"] // the last one does not exist yet
 
     let current = "screens"
     $: startOver(outputId)
@@ -23,9 +24,9 @@
 
     $: projection = $outputs[outputId]?.projection
 
-    // a step before the current one, with nothing left to solve
+    // the steps before the current one, if the screens have nothing left to solve
     $: hasScreens = !!projection && !!$projectionDisplays && !blockingIssues(projectionIssues(projection, $projectionDisplays)).length
-    $: done = current === "screens" || !hasScreens ? [] : ["screens"]
+    $: done = steps.slice(0, steps.indexOf(current)).filter((step) => step !== "screens" || hasScreens)
 
     onMount(async () => {
         if ($projectionDisplays) return
@@ -44,7 +45,9 @@
     {/each}
 </div>
 
-{#if projection && current === "blending"}
+{#if projection && current === "geometry"}
+    <ProjectionGeometry {outputId} {projection} on:blending={() => (current = "blending")} />
+{:else if projection && current === "blending"}
     <ProjectionBlend {outputId} {projection} on:screens={() => (current = "screens")} />
 {:else if projection}
     <ProjectionScreens {outputId} {projection} />

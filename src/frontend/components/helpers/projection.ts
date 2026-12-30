@@ -61,8 +61,18 @@ export function hasUnappliedChanges(saved: ProjectionConfig, inUse: OutputState 
 // with every display frame, a computer that is busy with something else would drop frames on the wall
 const ADJUST_INTERVAL = 30 // ms
 
-const adjustments = new Map<string, ((config: ProjectionConfig) => ProjectionConfig)[]>()
 let lastAdjusted = -ADJUST_INTERVAL
+
+/** in a display frame, about 30 times a second: for everything that is drawn again while the pointer moves */
+export function inAdjustFrame(run: () => void) {
+    requestAnimationFrame(function wait(time) {
+        if (time - lastAdjusted < ADJUST_INTERVAL) return void requestAnimationFrame(wait)
+        lastAdjusted = time
+        run()
+    })
+}
+
+const adjustments = new Map<string, ((config: ProjectionConfig) => ProjectionConfig)[]>()
 
 /**
  * For changes that follow the pointer or a held key: saves in a display frame, with every change until then.
@@ -74,10 +84,7 @@ export function adjustProjection(outputId: string, change: (config: ProjectionCo
 
     const changes = [change]
     adjustments.set(outputId, changes)
-    requestAnimationFrame(function save(time) {
-        if (time - lastAdjusted < ADJUST_INTERVAL) return void requestAnimationFrame(save)
-        lastAdjusted = time
-
+    inAdjustFrame(() => {
         adjustments.delete(outputId)
         const saved = get(outputs)[outputId]?.projection
         if (!saved) return

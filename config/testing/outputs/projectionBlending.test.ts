@@ -197,7 +197,7 @@ test("the seam is adjusted in the settings while the projectors show it", async 
         await button("Outputs").first().click()
         // always starts at the first step
         await expect(main.getByText("Virtual screen: 3552 × 1080 px")).toBeVisible()
-        await expect(step("Geometry")).toBeDisabled()
+        await expect(step("Verification")).toBeDisabled()
         await step("Blending").click()
     }
 

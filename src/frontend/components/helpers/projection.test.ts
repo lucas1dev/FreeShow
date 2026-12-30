@@ -15,7 +15,7 @@ vi.mock("./array", () => ({ clone: structuredClone }))
 vi.mock("./output", () => ({ getCurrentStyle: () => ({}), isDisplayOutput: (a: any) => !a.invisible || !!a.projection?.enabled }))
 
 import { activePopup, outputDisplay, outputs, outputState, projectionDisplays, styles } from "../../stores"
-import { adjustProjection, applyProjection, closeDeletedPanoramics, hasUnappliedChanges, keepCanvasSize, keepDisplayButton, onlyProjectionChanged, saveProjection, setupFor, sharedDisplayWarnings, withLatestConfig } from "./projection"
+import { adjustProjection, applyProjection, closeDeletedPanoramics, hasUnappliedChanges, inAdjustFrame, keepCanvasSize, keepDisplayButton, onlyProjectionChanged, saveProjection, setupFor, sharedDisplayWarnings, withLatestConfig } from "./projection"
 
 const display = (id: number): DisplayInfo => ({ id: String(id), label: "ZH521", scaleFactor: 1, frequency: 60, bounds: { x: id * 2000, y: 0, width: 1920, height: 1080 } })
 const config = setScreen(setScreen(createProjection(), "p1", display(2)), "p2", display(3))
@@ -349,6 +349,22 @@ describe("ajuste contínuo", () => {
         applyProjection("pano")
         expect(h.sent.pop()).toMatchObject({ channel: "PROJECTION_START", data: { config: saved() } })
         expect(get(activePopup)).toBe("confirm_projection")
+    })
+
+    it("o que só a página mostra segue o mesmo ritmo, contando os dois juntos", () => {
+        let shown = 0
+        inAdjustFrame(() => shown++)
+        nextFrame(1000 / 60)
+        expect(shown).toBe(1)
+
+        drag(1700)
+        inAdjustFrame(() => shown++)
+        nextFrame(1000 / 60)
+        expect(shown).toBe(1)
+        expect(sentStarts()).toEqual([])
+        while (frames.length) nextFrame(1000 / 60)
+        expect(shown).toBe(2)
+        expect(sentStarts()).toEqual([1700])
     })
 
     it("uma saída apagada enquanto esperava não volta", () => {

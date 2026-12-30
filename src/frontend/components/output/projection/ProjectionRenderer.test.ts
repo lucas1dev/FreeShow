@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { applyLayout, createProjection, type ProjectionConfig } from "../../../../types/Projection"
+import { applyLayout, createProjection, setRegion, type ProjectionConfig, type ProjectorConfig } from "../../../../types/Projection"
+import { buildMesh, moveCorner, moveMeshPoint } from "../../../../types/projectionGeometry"
 import { ProjectionRenderer } from "./ProjectionRenderer"
 
 // WebGL only takes note of what each picture is drawn with
@@ -10,6 +11,9 @@ type FakeCanvas = ReturnType<typeof createCanvas>
 
 let drawn: Drawn[] = []
 let lastUniforms: Uniforms = {}
+let lastPicture: { vertices: number[]; triangles: number; isSmoothed: boolean } | null = null
+let uploads = 0 // of vertices
+let cleared = false // since the last picture
 let canvases: FakeCanvas[] = []
 let page: { append: (canvas: FakeCanvas) => void }
 let onPage: FakeCanvas[] = []
@@ -21,6 +25,8 @@ function createCanvas() {
     const program = {}
     let isLost = false
     let frame = ""
+    let vertices: number[] = []
+    let isSmoothed = false
 
     const fake: { [name: string]: any } = {
         createProgram: () => program,
@@ -36,10 +42,25 @@ function createCanvas() {
         uniform2f: (name: string | null, ...values: number[]) => name && (uniforms[name] = values),
         texImage2D: (_target: number, _level: number, _format: number, width: number, height: number) => (frame = `${width}x${height}`),
         uniform3f: (name: string | null, ...values: number[]) => name && (uniforms[name] = values),
-        drawArrays: () => {
+        ARRAY_BUFFER: "vertices",
+        LINEAR: "linear",
+        NEAREST: "nearest",
+        bufferData: (target: any, data: Float32Array) => {
+            if (target !== "vertices") return
+            vertices = [...data]
+            uploads++
+        },
+        texParameteri: (_target: number, _name: number, value: any) => {
+            if (value === "linear" || value === "nearest") isSmoothed = value === "linear"
+        },
+        clear: () => (cleared = true),
+        drawElements: (_mode: number, count: number) => {
             if (isLost) return
+            expect(cleared).toBe(true)
+            cleared = false
             drawn.push({ frame, canvas: uniforms.canvasAlong[0], gamma: uniforms.gamma[0] })
             lastUniforms = { ...uniforms }
+            lastPicture = { vertices, triangles: count / 3, isSmoothed }
         }
     }
     const canvas = {
@@ -60,6 +81,9 @@ beforeEach(() => {
     canvases = []
     onPage = []
     requests = 0
+    lastPicture = null
+    uploads = 0
+    cleared = false
     page = { append: (canvas) => onPage.push(canvas) }
     vi.stubGlobal("window", { innerWidth: 960, innerHeight: 540, devicePixelRatio: 2 })
     vi.stubGlobal("document", { createElement: () => canvases[canvases.push(createCanvas()) - 1] })
@@ -169,5 +193,86 @@ describe("ProjectionRenderer", () => {
         renderer.refresh(null, (now += 16))
         expect(lastUniforms).toEqual(blended)
         expect(drawn).toHaveLength(3)
+    })
+
+    describe("geometria", () => {
+        const [p1] = first.projectors
+        const warped = moveMeshPoint(moveCorner(p1, 1, { x: 1905, y: 7 }), 8, { x: 1430, y: 298 })
+        const show = (renderer: ProjectionRenderer, projector: Partial<ProjectorConfig>, config = first) => {
+            renderer.configure({ projectorId: "p1", config: structuredClone({ ...config, projectors: [{ ...config.projectors[0], ...projector }, config.projectors[1]] }) })
+            renderer.refresh(null, (now += 16))
+        }
+
+        it("sem ajuste, desenha um retângulo só, com a borda exata de cada pixel", () => {
+            createDrawing()
+            expect(lastPicture).toEqual({ vertices: [0, 0, 0, 0, 1, 0, 1, 0, 0, 1, 0, 1, 1, 1, 1, 1], triangles: 2, isSmoothed: false })
+        })
+
+        it("com ajuste, desenha a malha, com um vértice em cada ponto dela, e suaviza", () => {
+            const renderer = createDrawing()
+            show(renderer, warped)
+            expect(lastPicture).toEqual({ vertices: [...buildMesh(warped, 64, 40)], triangles: 64 * 40 * 2, isSmoothed: true })
+            for (const size of [3, 5, 9]) expect([64 % (size - 1), 40 % (size - 1)]).toEqual([0, 0])
+
+            show(renderer, { corners: p1.corners, mesh: null })
+            expect(lastPicture).toMatchObject({ triangles: 2, isSmoothed: false })
+        })
+
+        it("só calcula de novo quando a geometria muda", () => {
+            const renderer = createDrawing()
+            show(renderer, warped)
+            const before = uploads
+            show(renderer, warped, { ...first, gamma: 1.8 })
+            renderer.refresh(frameOf(first), (now += 16))
+            renderer.showUnblended(true)
+            renderer.refresh(null, (now += 16))
+            expect(uploads).toBe(before)
+            show(renderer, moveCorner(warped, 0, { x: 5 }))
+            expect(uploads).toBe(before + 1)
+            expect(drawn).toHaveLength(5)
+        })
+
+        it("uma região ampliada, ou uma janela de outro tamanho, também suaviza", () => {
+            const renderer = createDrawing()
+            const larger = setRegion(first, "p2", { start: 1632, size: 1900 })
+            renderer.configure({ projectorId: "p2", config: larger })
+            renderer.refresh(frameOf(larger), (now += 16))
+            expect(lastPicture?.isSmoothed).toBe(true)
+
+            renderer.configure({ projectorId: "p1", config: first })
+            renderer.refresh(frameOf(first), (now += 16))
+            expect(lastPicture?.isSmoothed).toBe(false)
+            vi.stubGlobal("window", { innerWidth: 961, innerHeight: 540, devicePixelRatio: 2 })
+            renderer.resized()
+            renderer.refresh(null, (now += 16))
+            expect(lastPicture?.isSmoothed).toBe(true)
+        })
+
+        it("um quadro de outro tamanho que a tela virtual também", () => {
+            const renderer = createDrawing()
+            renderer.refresh(frameOf({ ...first, canvas: { width: 1776, height: 540 } }), (now += 16))
+            expect(lastPicture?.isSmoothed).toBe(true)
+            renderer.refresh(frameOf(first), (now += 16))
+            expect(lastPicture?.isSmoothed).toBe(false)
+        })
+
+        it("volta inteira depois de perder o contexto", () => {
+            const renderer = createDrawing()
+            show(renderer, warped)
+            const before = lastPicture
+            expect(before?.triangles).toBeGreaterThan(2)
+            canvases[0].lose()
+            canvases[0].tell()
+            lastPicture = null
+            renderer.refresh(frameOf(first), (now += 16))
+            expect(lastPicture).toEqual(before)
+        })
+
+        it("cantos cruzados e malha quebrada não chegam à placa de vídeo", () => {
+            const renderer = createDrawing()
+            const [tl, tr, br, bl] = p1.corners
+            show(renderer, { corners: [tr, tl, br, bl], mesh: { cols: 5, rows: 5, offsets: [], smooth: true } })
+            expect(lastPicture).toMatchObject({ triangles: 2, isSmoothed: false })
+        })
     })
 })
