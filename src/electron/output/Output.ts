@@ -8,6 +8,7 @@ export class Output {
     captureWindow?: BrowserWindow
     osr?: boolean // captured via offscreen paint events instead of the capturePage poll
     invisible?: boolean
+    panoramic?: boolean // drawn by projectors (ProjectionWindows); its size follows their canvas
     boundsLocked?: boolean
     screen?: string | null
     intendedBounds?: Rectangle

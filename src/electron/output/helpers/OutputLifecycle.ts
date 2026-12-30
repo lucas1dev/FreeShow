@@ -127,7 +127,7 @@ export class OutputLifecycle {
         const outputWindow = this.createOutputWindow({ ...renderBounds, alwaysOnTop: output.alwaysOnTop !== false, backgroundColor: output.transparent ? "#00000000" : "#000000" }, id, output.name, output)
         // const previewWindow = this.createPreviewWindow({ ...output.bounds, backgroundColor: "#000000" })
 
-        OutputHelper.setOutput(id, { window: outputWindow, osr: this.isOsrOutput(output), invisible: output.invisible, boundsLocked: output.boundsLocked, screen: output.screen, intendedBounds: resolvedBounds, sendSize, transparent: output.transparent, webrtcData: output.webrtcData, rtmpData: output.rtmpData })
+        OutputHelper.setOutput(id, { window: outputWindow, osr: this.isOsrOutput(output), invisible: output.invisible, panoramic: !!output.projection?.enabled, boundsLocked: output.boundsLocked, screen: output.screen, intendedBounds: resolvedBounds, sendSize, transparent: output.transparent, webrtcData: output.webrtcData, rtmpData: output.rtmpData })
         // OutputHelper.setOutput(id, { window: outputWindow, previewWindow: previewWindow })
         OutputHelper.Bounds.updateBounds({ id: output.id!, bounds: resolvedBounds })
         this.updateWindowConstraints(id)
@@ -198,8 +198,10 @@ export class OutputLifecycle {
         OutputHelper.Bounds.updateBounds(data)
         const output = OutputHelper.getOutput(data.id)
         const config = RenderGroups.getConfig(data.id)
-        if (!output || !config || !data.bounds?.width || !data.bounds?.height) return
-        if (output.invisible) output.sendSize = { width: data.bounds.width, height: data.bounds.height }
+        if (!output || !data.bounds?.width || !data.bounds?.height) return
+        // projectors get frames of this size too, and most panoramic outputs share no render
+        if (output.invisible && (config || output.panoramic)) output.sendSize = { width: data.bounds.width, height: data.bounds.height }
+        if (!config) return
         RenderGroups.updateConfig(data.id, { ...config, bounds: data.bounds })
         this.fitClass(data.id)
     }
@@ -1657,7 +1659,8 @@ export class OutputLifecycle {
         output.window.setResizable(movable)
         output.window.setMovable(movable)
 
-        if (locked) {
+        // on macOS the limits also hold for setBounds, which would keep the page of a panoramic output at its first size
+        if (locked && !output.panoramic) {
             const bounds = output.window.getBounds()
             output.window.setMinimumSize(bounds.width, bounds.height)
             output.window.setMaximumSize(bounds.width, bounds.height)
