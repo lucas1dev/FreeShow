@@ -20,6 +20,11 @@ export function createPanoramicOutput(styleId: string) {
     return { invisible: true, projection, bounds: boundsOf(projection.canvas), style: createPanoramicStyle(styleId, projection.canvas) }
 }
 
+/** a stage output is never panoramic, whatever was chosen */
+export function setupFor(type: "normal" | "stage", setup: { localType: string; networkType: string }) {
+    return type === "stage" && setup.localType === "panoramic" ? { ...setup, localType: "window" } : setup
+}
+
 function createPanoramicStyle(styleId: string, canvas: Size): string {
     const id = uid()
 

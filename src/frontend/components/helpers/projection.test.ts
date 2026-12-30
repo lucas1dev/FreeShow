@@ -15,7 +15,7 @@ vi.mock("./array", () => ({ clone: structuredClone }))
 vi.mock("./output", () => ({ getCurrentStyle: () => ({}), isDisplayOutput: (a: any) => !a.invisible || !!a.projection?.enabled }))
 
 import { activePopup, outputDisplay, outputs, outputState, projectionDisplays, styles } from "../../stores"
-import { applyProjection, hasUnappliedChanges, keepCanvasSize, keepDisplayButton, saveProjection, sharedDisplayWarnings } from "./projection"
+import { applyProjection, hasUnappliedChanges, keepCanvasSize, keepDisplayButton, saveProjection, setupFor, sharedDisplayWarnings } from "./projection"
 
 const display = (id: number): DisplayInfo => ({ id: String(id), label: "ZH521", scaleFactor: 1, frequency: 60, bounds: { x: id * 2000, y: 0, width: 1920, height: 1080 } })
 const config = setScreen(setScreen(createProjection(), "p1", display(2)), "p2", display(3))
@@ -219,4 +219,11 @@ describe("outra saída na tela de um projetor", () => {
         // one window over both projectors
         expect(warnings({ a: plain(2, { bounds: { x: 4000, y: 0, width: 4100, height: 1080 } }) })).toEqual([[expect.any(String)], [expect.any(String)]])
     })
+})
+
+it("o palco nunca fica panorâmico, mesmo se pedirem", () => {
+    const asked = { localType: "panoramic", networkType: "ndi" }
+    expect(setupFor("normal", asked)).toEqual(asked)
+    expect(setupFor("stage", asked)).toEqual({ localType: "window", networkType: "ndi" })
+    expect(setupFor("stage", { localType: "", networkType: "ndi" })).toEqual({ localType: "", networkType: "ndi" })
 })

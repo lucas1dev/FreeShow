@@ -4,7 +4,7 @@
     import type { Output } from "../../../../types/Output"
     import { AudioAnalyser } from "../../../audio/audioAnalyser"
     import { checkPrimaryOutputRouting, createOutputAudioChannel } from "../../../audio/routing/audioRoutingInit"
-    import { activeTriggerFunction, currentOutputSettings, os, outputs, popupData, stageShows, styles, toggleOutputEnabled } from "../../../stores"
+    import { activeTriggerFunction, allowPanoramic, currentOutputSettings, os, outputs, popupData, stageShows, styles, toggleOutputEnabled } from "../../../stores"
     import { newToast } from "../../../utils/common"
     import { translateText } from "../../../utils/language"
     import { waitForPopupData } from "../../../utils/popup"
@@ -12,7 +12,7 @@
     import Icon from "../../helpers/Icon.svelte"
     import { clone, keysToID, sortByName, sortObject } from "../../helpers/array"
     import { addOutput, checkFFmpeg, enableStageOutput, refreshOut } from "../../helpers/output"
-    import { createPanoramicOutput } from "../../helpers/projection"
+    import { createPanoramicOutput, setupFor } from "../../helpers/projection"
     import Tabs from "../../input/Tabs.svelte"
     import HiddenInput from "../../inputs/HiddenInput.svelte"
 
@@ -110,10 +110,10 @@
         // output type (local/network)
         let setup = { localType: "window", networkType: "" }
         if (!skipPopup) {
-            popupData.set({ allowPanoramic: type !== "stage" })
+            allowPanoramic.set(type !== "stage")
             setup = (await waitForPopupData("choose_output_type")) || setup
         }
-        const { localType, networkType } = setup
+        const { localType, networkType } = setupFor(type, setup)
 
         // FFmpeg check for RTMP
         if (networkType === "rtmp" && !(await checkFFmpeg())) return

@@ -318,6 +318,51 @@ test("the projectors have a picture again after quitting was cancelled", async (
     await turnOn()
 })
 
+test("a new output can be panoramic, also on a slow computer, but not a stage output", async () => {
+    test.setTimeout(120_000)
+    app = await App.launch([{ id: "main", name: "Main", width: 1920, height: 1080, fps: 30, style: "halves", fields: { omt: false, invisible: false } }], styles)
+    const main = await mainPage()
+    const popup = main.locator(".popup")
+    const button = (text: string) => main.getByRole("button", { name: text })
+    const close = async () => {
+        await popup.locator(".headerContent button").click()
+        await expect(popup).toHaveCount(0)
+    }
+
+    // little memory: FreeShow shortens its animations some seconds after the start
+    await app.app.evaluate(() => void (process.mainModule!.require("os").totalmem = () => 4 * 1024 ** 3))
+    await button("Stage").click()
+    await button("New layout").first().click()
+    await main.locator('button[data-title^="Settings"]').click()
+    await button("Outputs").first().click()
+    await waitFor("shorter animations", 30_000, async () => {
+        await button("New output").click()
+        await expect(popup).toBeVisible()
+        const isOptimized = await popup.evaluate((element) => element.classList.contains("isOptimized"))
+        await close()
+        return isOptimized
+    })
+    // and the next popup is asked for later than the 50 ms of waitForPopupData, after the animation
+    await main.evaluate(() => {
+        const start = window.setTimeout
+        window.setTimeout = ((run: () => void, ms?: number, ...args: any[]) => start(run, ms === 50 ? 120 : ms, ...args)) as typeof window.setTimeout
+    })
+
+    await button("New output").click()
+    await popup.getByText("Normal").click()
+    await expect(popup.getByText("Halves")).toBeVisible()
+    await main.waitForTimeout(500) // as a person would: Popup.svelte holds changes in its first 250 ms
+    await popup.getByText("Halves").click()
+    await expect(popup.getByText("Blackmagic Design")).toBeVisible()
+    await expect(popup.getByText("Panoramic")).toBeVisible()
+    await close()
+
+    await main.locator('button[data-title="New output"]').click() // an icon, beside two outputs
+    await popup.getByText("Stage").click()
+    await expect(popup.getByText("Blackmagic Design")).toBeVisible()
+    await expect(popup.getByText("Panoramic")).toHaveCount(0)
+})
+
 async function mainPage(): Promise<Page> {
     let page: Page | undefined
     await waitFor("the main window", 30_000, async () => {
