@@ -1891,7 +1891,7 @@
         "on_air_ramp": "O público está vendo a rampa.",
         "on_air_motion": "O público está vendo a barra em movimento.",
         "check_on_wall": "Conferir na parede",
-        "check_geometry_hint": "Grade: as linhas dos dois projetores viram uma só linha branca.",
+        "check_geometry_hint": "Grade: as linhas e a cruz grossa dos dois projetores viram uma só, branca.",
         "check_blending_hint": "Branco e cinza: nenhuma faixa clara ou escura na emenda.",
         "check_black_level": "Nível de preto",
         "check_black_level_hint": "Preto, com a sala escura: a emenda não aparece como faixa mais clara.",

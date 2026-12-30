@@ -1958,7 +1958,7 @@
         "on_air_ramp": "The audience is seeing the ramp.",
         "on_air_motion": "The audience is seeing the moving bar.",
         "check_on_wall": "Check on the wall",
-        "check_geometry_hint": "Grid: the lines of both projectors become a single white line.",
+        "check_geometry_hint": "Grid: the lines and the thick cross of both projectors become one, white.",
         "check_blending_hint": "White and gray: no bright or dark band on the seam.",
         "check_black_level": "Black level",
         "check_black_level_hint": "Black, in a dark room: the seam does not show as a brighter band.",

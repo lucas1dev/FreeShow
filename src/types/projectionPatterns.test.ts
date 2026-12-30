@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { applyLayout, createProjection, setRegion, setSeam, type ProjectionConfig } from "./Projection"
-import { gridLight, gridLines, gridSquare } from "./projectionPatterns"
+import { gridCrosses, gridLight, gridLines, gridSquare } from "./projectionPatterns"
 
 const CYAN = [0, 1, 1]
 const RED = [1, 0, 0]
@@ -9,8 +9,15 @@ const BLACK = [0, 0, 0]
 
 const row = createProjection() // 3552 x 1080, overlap 1632..1920
 
-/** light of all projectors that reach this point, as it adds up on the wall */
-const wall = (config: ProjectionConfig, x: number, y: number) => config.projectors.map(({ region }, i) => (x >= region.x && x < region.x + region.width && y >= region.y && y < region.y + region.height ? gridLight(config, i, { x, y }) : BLACK)).reduce((sum, light) => sum.map((a, i) => a + light[i]))
+/** light of all projectors that reach this point, as it adds up on the wall. `moved`: how far the second one is from its place there */
+const wall = (config: ProjectionConfig, x: number, y: number, moved = { x: 0, y: 0 }) =>
+    config.projectors
+        .map(({ region }, i) => {
+            const at = i === 1 ? { x: x - moved.x, y: y - moved.y } : { x, y }
+            const isLit = at.x >= region.x && at.x < region.x + region.width && at.y >= region.y && at.y < region.y + region.height
+            return isLit ? gridLight(config, i, at) : BLACK
+        })
+        .reduce((sum, light) => sum.map((a, i) => a + light[i]))
 
 describe("grade de teste", () => {
     it("quadrados de 1/9 do lado menor, centrados na tela virtual", () => {
@@ -34,7 +41,7 @@ describe("grade de teste", () => {
     it("linhas de 3 px, pretas em volta", () => {
         const acrossLine = [1712.5, 1713.5, 1714.5, 1715.5, 1716.5, 1717.5, 1718.5].map((x) => Number(gridLight(row, 1, { x, y: 60 })[0].toFixed(9)))
         expect(acrossLine).toEqual([0, 0, 0.5, 1, 1, 0.5, 0])
-        expect(gridLight(row, 0, { x: 1776, y: 60 })).toEqual(BLACK)
+        expect(gridLight(row, 0, { x: 1656, y: 60 })).toEqual(BLACK)
     })
 
     it("cada linha listada é uma linha desenhada", () => {
@@ -54,6 +61,76 @@ describe("grade de teste", () => {
                 for (const at of shared) expect(wall(config, at, 60)).toEqual(WHITE)
             }
         }
+    })
+
+    describe("a cruz no meio de cada sobreposição", () => {
+        const column = applyLayout(row, { arrangement: "column" }) // 1920 x 1872, overlap 792..1080
+
+        it("uma linha de 9 px por toda a tela virtual, e uma barra de um lado ao outro da sobreposição", () => {
+            const levels = (at: (away: number) => { x: number; y: number }) => [-5, -4.5, -4, -2, 0, 2, 4, 4.5, 5].map((away) => gridLight(row, 1, at(away))[0])
+            const nine = [0, 0.5, 1, 1, 1, 1, 1, 0.5, 0]
+            expect(levels((away) => ({ x: 1776 + away, y: 60 }))).toEqual(nine)
+            expect(levels((away) => ({ x: 1700, y: 540 + away }))).toEqual(nine)
+            for (const y of [1, 60, 500, 900, 1079]) {
+                expect(gridLight(row, 0, { x: 1776, y })).toEqual(CYAN)
+                expect(gridLight(row, 1, { x: 1776, y })).toEqual(RED)
+            }
+            for (const x of [1633, 1700, 1919]) {
+                expect(gridLight(row, 0, { x, y: 540 })).toEqual(CYAN)
+                expect(gridLight(row, 1, { x, y: 540 })).toEqual(RED)
+            }
+            // the bar ends with the overlap
+            expect(gridLight(row, 0, { x: 1620, y: 540 })).toEqual(BLACK)
+            expect(gridLight(row, 1, { x: 1932, y: 540 })).toEqual(BLACK)
+        })
+
+        it("em coluna, a linha é horizontal e a barra vertical", () => {
+            for (const x of [1, 500, 1919]) expect(wall(column, x, 936)).toEqual(WHITE)
+            for (const y of [793, 850, 1079]) expect(wall(column, 960, y)).toEqual(WHITE)
+            expect(gridLight(column, 0, { x: 960, y: 780 })).toEqual(BLACK)
+            expect(gridLight(column, 1, { x: 960, y: 1092 })).toEqual(BLACK)
+        })
+
+        it("um projetor no meio tem duas, e vale a sobreposição, não a emenda", () => {
+            const three = applyLayout(row, { count: 3 })
+            expect(gridCrosses(three, 0)).toEqual([{ start: 1632, end: 1920 }])
+            expect(gridCrosses(three, 1)).toEqual([
+                { start: 1632, end: 1920 },
+                { start: 3264, end: 3552 }
+            ])
+            const seam = setSeam(three, 0, { start: 1640, end: 1660 })
+            expect(gridCrosses(seam, 1)).toEqual(gridCrosses(three, 1))
+            for (const x of [1776, 3408]) expect(wall(seam, x, 60)).toEqual(WHITE)
+        })
+
+        it("sem sobreposição não há cruz", () => {
+            const apart = setRegion(row, "p2", { start: 2000, size: 1920 })
+            expect([gridCrosses(apart, 0), gridCrosses(apart, 1)]).toEqual([[], []])
+            // the middle of a square, which only a cross would light
+            expect(wall(apart, 1960, 540)).toEqual(BLACK)
+        })
+
+        // `line` and `bar`: on the two arms of the cross. `alike`: on ordinary lines, which both projectors still reach when one is moved
+        const cases = [
+            { name: "em linha", config: row, square: 120, line: { x: 1776, y: 420 }, bar: { x: 1876, y: 540 }, alike: [{ x: 1836, y: 420 }, { x: 1800, y: 360 }] }, // prettier-ignore
+            { name: "em coluna", config: column, square: 208, line: { x: 752, y: 936 }, bar: { x: 960, y: 980 }, alike: [{ x: 1168, y: 1040 }, { x: 1064, y: 1010 }] } // prettier-ignore
+        ]
+        it.each(cases)("um quadrado inteiro fora do lugar, $name: as linhas ainda se encontram, as cruzes não", ({ config, square, line, bar, alike }) => {
+            for (const { x, y } of [line, bar, ...alike]) expect(wall(config, x, y)).toEqual(WHITE)
+
+            const isRow = config === row
+            for (const by of [square, -square]) {
+                for (const isX of [true, false]) {
+                    const moved = isX ? { x: by, y: 0 } : { x: 0, y: by }
+                    for (const { x, y } of alike) expect(wall(config, x, y, moved)).toEqual(WHITE)
+
+                    // the arm that crosses the movement: once in each colour, and never white
+                    const arm = isX === isRow ? line : bar
+                    expect(wall(config, arm.x, arm.y, moved)).toEqual(CYAN)
+                    expect(wall(config, arm.x + moved.x, arm.y + moved.y, moved)).toEqual(RED)
+                }
+            }
+        })
     })
 
     it("um círculo branco por projetor, no centro da região dele", () => {

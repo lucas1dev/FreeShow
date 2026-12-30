@@ -61,22 +61,19 @@ const showEverywhere = (what: string, color: Rgb) => show(what, [[away, color]],
 const showContent = () => showEverywhere("the content", BLUE)
 const showWhite = () => showEverywhere("white", WHITE)
 
-/** the lines at 1716 (vertical) and 120 (horizontal) of the canvas, in the overlap, and the circles in the middle of each projector */
+/** px of the canvas, in the overlap: the lines at 1716 (vertical) and 120 (horizontal), and the cross, 9 px wide at 1776 and at 540 */
+const GRID_LINES: [number, number][] = [[1716, 60], [1650, 120]] // prettier-ignore
+const GRID_CROSS: [number, number][] = [[1776, 60], [1773, 60], [1779, 60], [1776, 1020], [1650, 540], [1650, 537], [1650, 543], [1900, 540]] // prettier-ignore
+// a whole square away from the cross, and where its bar would be outside the overlap
+const GRID_BLACK: [number, number][] = [[1656, 60], [1896, 60], [1656, 420], [1656, 660], [1796, 60]] // prettier-ignore
+const inGrid = (color: Rgb, left: number): Points => [...[...GRID_LINES, ...GRID_CROSS].map(([x, y]): Points[number] => [[x - left, y], color]), ...GRID_BLACK.map(([x, y]): Points[number] => [[x - left, y], gray(0)])]
+
+/** the lines and the cross of both projectors, at the same places, and the circle in the middle of each one */
 const showGrid = () =>
     show(
         "the grid",
-        [
-            [[1716, 60], CYAN],
-            [[1650, 120], CYAN],
-            [[1776, 60], gray(0)],
-            [[960, 540 - 378], WHITE]
-        ],
-        [
-            [[1716 - 1632, 60], RED],
-            [[1650 - 1632, 120], RED],
-            [[1776 - 1632, 60], gray(0)],
-            [[2592 - 1632, 540 - 378], WHITE]
-        ],
+        [...inGrid(CYAN, 0), [[1600, 540], gray(0)], [[960, 540 - 378], WHITE]],
+        [...inGrid(RED, 1632), [[1940 - 1632, 540], gray(0)], [[2592 - 1632, 540 - 378], WHITE]],
         30 // the picture of a window can be scaled
     )
 
@@ -119,6 +116,7 @@ test("a test pattern goes over the content, and ends in every visible way", asyn
         await tile("Grid").click()
         await showGrid()
         await expect(notice).toContainText("The audience is seeing the grid.")
+        await expect(main.locator("#pano .pattern .cross")).toHaveCount(2)
         const [p1, p2] = projection.projectors
         const adjusted: ProjectionConfig = {
             ...projection,

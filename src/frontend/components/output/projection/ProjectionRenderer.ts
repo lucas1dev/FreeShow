@@ -3,7 +3,7 @@
 import { BLEND_CURVES, validBlending, type ProjectorConfig, type Size } from "../../../../types/Projection"
 import { WARPED_CELLS, buildMesh, isWarped, meshTriangles, validGeometry } from "../../../../types/projectionGeometry"
 import { projectorEdges, withoutBlending } from "../../../../types/projectionMath"
-import { gridCircle, gridColor, gridSquare } from "../../../../types/projectionPatterns"
+import { gridCircle, gridColor, gridCrosses, gridSquare } from "../../../../types/projectionPatterns"
 import type { StreamFrame } from "../../drawer/live/streamCanvas"
 import { SettingsQueue, isSameSize, type ProjectorSettings } from "./settingsQueue"
 
@@ -41,6 +41,11 @@ uniform float gridSquare; // 0: the picture is shown
 uniform vec2 canvasSize;
 uniform vec3 gridColor;
 uniform vec3 gridCircle; // x, y, radius
+uniform vec2 gridAlong; // (1, 0) or (0, 1): the arrangement axis
+uniform vec2 firstCross; // the overlap it is in, empty when there is none
+uniform vec2 secondCross;
+const float GRID_LINE = 3.0;
+const float GRID_CROSS = 9.0;
 
 float blendWeight(float t) {
     float x = clamp(t, 0.0, 1.0);
@@ -78,15 +83,25 @@ vec3 picture() {
     return outputLevel(signal, projectorBlack(position));
 }
 
-float lineCoverage(float away) {
-    return clamp(2.0 - away, 0.0, 1.0);
+float lineCoverage(float away, float width) {
+    return clamp(width * 0.5 + 0.5 - away, 0.0, 1.0);
+}
+
+float gridCross(vec2 overlap, vec2 position) {
+    if (overlap.x >= overlap.y) return 0.0;
+
+    float along = dot(position, gridAlong);
+    float toLine = abs(along - (overlap.x + overlap.y) * 0.5);
+    float toBar = abs(dot(position - canvasSize * 0.5, gridAlong.yx));
+    return lineCoverage(isWithin(overlap, along) ? min(toLine, toBar) : toLine, GRID_CROSS);
 }
 
 vec3 gridLight(vec2 position) {
     vec2 toLine = abs(fract((position - canvasSize * 0.5) / gridSquare) - 0.5) * gridSquare;
-    float line = lineCoverage(min(toLine.x, toLine.y));
-    float circle = lineCoverage(abs(distance(position, gridCircle.xy) - gridCircle.z));
-    return max(gridColor * line, circle);
+    float line = lineCoverage(min(toLine.x, toLine.y), GRID_LINE);
+    float crosses = max(gridCross(firstCross, position), gridCross(secondCross, position));
+    float circle = lineCoverage(abs(distance(position, gridCircle.xy) - gridCircle.z), GRID_LINE);
+    return max(gridColor * max(line, crosses), circle);
 }
 
 void main() {
@@ -98,6 +113,7 @@ void main() {
 }`
 
 const PLAIN_CELLS = { cols: 1, rows: 1 }
+const NO_CROSS = { start: -1, end: -1 }
 
 // between attempts to get WebGL, which the system can refuse for a while after the graphics card restarted,
 // and between requests for a first frame
@@ -243,6 +259,10 @@ export class ProjectionRenderer {
         gl.uniform2f(uniform("canvasSize"), canvas.width, canvas.height)
         gl.uniform3f(uniform("gridColor"), ...gridColor(index))
         gl.uniform3f(uniform("gridCircle"), x, y, radius)
+        const [first = NO_CROSS, second = NO_CROSS] = gridCrosses(config, index)
+        gl.uniform2f(uniform("gridAlong"), arrangement === "row" ? 1 : 0, arrangement === "row" ? 0 : 1)
+        gl.uniform2f(uniform("firstCross"), first.start, first.end)
+        gl.uniform2f(uniform("secondCross"), second.start, second.end)
     }
 
     /// CONTEXT ///

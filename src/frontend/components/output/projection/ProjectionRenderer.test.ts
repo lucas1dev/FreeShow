@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { applyLayout, createProjection, setRegion, type ProjectionConfig, type ProjectorConfig } from "../../../../types/Projection"
+import { applyLayout, createProjection, setRegion, setSeam, type ProjectionConfig, type ProjectorConfig } from "../../../../types/Projection"
 import type { ProjectionPatternId } from "../../../../types/projectionPatterns"
 import { WARPED_CELLS, buildMesh, moveCorner, moveMeshPoint } from "../../../../types/projectionGeometry"
 import { ProjectionRenderer } from "./ProjectionRenderer"
@@ -211,6 +211,29 @@ describe("ProjectionRenderer", () => {
         show("p1", "grid")
         expect(show("p1").gridSquare).toEqual([0])
         expect(drawn).toHaveLength(5)
+    })
+
+    it("a cruz da grade fica na sobreposição de verdade, também sem mesclagem; sem vizinho, não há", () => {
+        const renderer = createDrawing()
+        const three = setSeam(applyLayout(first, { count: 3 }), 0, { start: 1700, end: 1800 })
+        const show = (projectorId: string, config: ProjectionConfig) => {
+            renderer.configure({ projectorId, config, pattern: "grid" })
+            renderer.refresh(frameOf(config), (now += 16))
+            return lastUniforms
+        }
+
+        const both = { firstCross: [1632, 1920], secondCross: [3264, 3552] }
+        const none = [-1, -1]
+        expect(show("p2", three)).toMatchObject({ ...both, gridAlong: [1, 0] })
+        renderer.showUnblended(true)
+        renderer.refresh(null, (now += 16))
+        expect(lastUniforms).toMatchObject(both)
+        renderer.showUnblended(false)
+
+        expect(show("p1", three)).toMatchObject({ firstCross: [1632, 1920], secondCross: none })
+        const apart = setRegion(first, "p2", { start: 2000, size: 1920 })
+        expect(show("p1", apart)).toMatchObject({ firstCross: none, secondCross: none })
+        expect(show("p2", applyLayout(first, { arrangement: "column" }))).toMatchObject({ firstCross: [792, 1080], secondCross: none, gridAlong: [0, 1] })
     })
 
     it("um projetor que troca de tela virtual com a grade no ar continua com ela", () => {

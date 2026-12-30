@@ -1,6 +1,6 @@
 <script lang="ts">
     import type { ProjectionConfig } from "../../../../types/Projection"
-    import { gridCircle, gridColor, gridLines, gridSquare, type ProjectionPatternId } from "../../../../types/projectionPatterns"
+    import { gridCircle, gridColor, gridCrosses, gridLines, gridSquare, type ProjectionPatternId } from "../../../../types/projectionPatterns"
 
     // A test pattern over the whole canvas: in the picture of the output, and over its previews.
     // The grid is only drawn like this in the previews: on the wall, each projector draws its own (ProjectionRenderer.ts)
@@ -25,6 +25,15 @@
 
     $: lines = gridLines(canvas)
     $: grid = [...lines.x.map((x) => `M${x} 0V${canvas.height}`), ...lines.y.map((y) => `M0 ${y}H${canvas.width}`)].join("")
+    function crossPath(config: ProjectionConfig, index: number): string {
+        const { width, height } = config.canvas
+        return gridCrosses(config, index)
+            .map(({ start, end }) => {
+                const middle = (start + end) / 2
+                return config.arrangement === "row" ? `M${middle} 0V${height}M${start} ${height / 2}H${end}` : `M0 ${middle}H${width}M${width / 2} ${start}V${end}`
+            })
+            .join("")
+    }
     const cssColor = (index: number) => `rgb(${gridColor(index).map((a) => a * 255)})`
 </script>
 
@@ -39,6 +48,7 @@
                 <g>
                     <svg {x} {y} {width} {height} viewBox="{x} {y} {width} {height}">
                         <path d={grid} stroke={cssColor(i)} />
+                        <path class="cross" d={crossPath(config, i)} stroke={cssColor(i)} />
                         <circle cx={circle.x} cy={circle.y} r={circle.radius} />
                     </svg>
                 </g>
@@ -112,6 +122,10 @@
         fill: none;
         stroke-width: 1px;
         vector-effect: non-scaling-stroke;
+    }
+    /* three times the others, as on the wall */
+    .cross {
+        stroke-width: 3px;
     }
     circle {
         stroke: white;
