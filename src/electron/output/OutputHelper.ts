@@ -61,6 +61,7 @@ export class OutputHelper {
 
         if (msg.channel === "MEDIA_SOURCE_READY") return MediaLayers.sourceReady(_e.sender)
         if (msg.channel === "PROJECTION_READY") return ProjectionWindows.pageReady(_e.sender)
+        if (msg.channel === "PROJECTION_REPAINT") return ProjectionWindows.requestRepaint(_e.sender)
         if (msg.channel === "RENDER_BUSY") return OutputHelper.Lifecycle.pageBusy(_e.sender, msg.data)
         if (msg.channel.includes("MAIN")) return toApp(OUTPUT, msg)
         if (msg.channel in outputResponses) return outputResponses[msg.channel as keyof typeof outputResponses](msg.data)

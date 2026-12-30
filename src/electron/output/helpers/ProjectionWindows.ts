@@ -177,7 +177,7 @@ export class ProjectionWindows {
 
     /** a projector page started listening, for the first time or after a reload */
     static pageReady(sender: WebContents) {
-        const projector = [...this.windows.values()].find((a) => !a.window.isDestroyed() && a.window.webContents === sender)
+        const projector = this.projectorOf(sender)
         if (!projector) return
 
         projector.ready = true
@@ -186,8 +186,13 @@ export class ProjectionWindows {
         this.applyBounds(projector)
 
         OutputPresenter.connect(projector.targetId)
-        // a still page sends no frame until it paints
-        OutputHelper.Lifecycle.requestRepaint(outputIdOf(projector.targetId))
+        this.requestRepaint(sender)
+    }
+
+    /** a projector page has nothing to draw, and a still output sends no frame until it paints */
+    static requestRepaint(sender: WebContents) {
+        const projector = this.projectorOf(sender)
+        if (projector) OutputHelper.Lifecycle.requestRepaint(outputIdOf(projector.targetId))
     }
 
     /// WINDOWS ///
@@ -347,6 +352,10 @@ export class ProjectionWindows {
 
     private static windowsOf(outputId: string): ProjectorWindow[] {
         return [...this.windows.values()].filter((a) => outputIdOf(a.targetId) === outputId)
+    }
+
+    private static projectorOf(sender: WebContents): ProjectorWindow | undefined {
+        return [...this.windows.values()].find((a) => !a.window.isDestroyed() && a.window.webContents === sender)
     }
 
     // false for a window that was closed, or replaced by a newer one with the same id

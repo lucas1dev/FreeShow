@@ -1,10 +1,10 @@
 <script lang="ts">
     import { onMount } from "svelte"
     import { OUTPUT } from "../types/Channels"
-    import type { ProjectionConfig } from "../types/Projection"
     import type { StreamFrame } from "./components/drawer/live/streamCanvas"
     import { FrameQueue } from "./components/output/projection/frameQueue"
     import { ProjectionRenderer } from "./components/output/projection/ProjectionRenderer"
+    import type { ProjectorSettings } from "./components/output/projection/settingsQueue"
     import { receive, send } from "./utils/request"
     import { onStreamFrame } from "./utils/streamPort"
 
@@ -12,40 +12,27 @@
 
     const MAX_WAITING_FRAMES = 2
 
-    let canvas: HTMLCanvasElement
-    const renderer = new ProjectionRenderer()
-
-    // sent before the first frame, and again whenever they change
-    let settings: { projectorId: string; config: ProjectionConfig } | null = null
-    function configure() {
-        const projector = settings?.config.projectors.find((a) => a.id === settings?.projectorId)
-        if (settings && projector) renderer.configure(projector, settings.config)
-    }
+    let page: HTMLElement
+    let renderer: ProjectionRenderer | null = null
 
     const queue = new FrameQueue<{ frame: StreamFrame; release?: () => void }>(MAX_WAITING_FRAMES, (dropped) => dropped.release?.())
 
-    let reportedFailure = false
-    function present() {
+    function present(now: number) {
         requestAnimationFrame(present)
 
         const next = queue.next()
-        if (!next) return
-
-        const drawn = renderer.draw(canvas, next.frame)
-        next.release?.()
-        if (!drawn && !reportedFailure) {
-            reportedFailure = true
-            console.error("[projection] WebGL is not available, so this projector stays black")
-        }
+        renderer?.refresh(next?.frame || null, now)
+        next?.release?.()
     }
 
     // the window is destroyed when its projector turns off, so nothing here needs to be undone
     onMount(() => {
+        renderer = new ProjectionRenderer(page, () => send(OUTPUT, ["PROJECTION_REPAINT"]))
         onStreamFrame("PRESENT", ({ frame, hold }) => queue.push({ frame, release: hold?.() }))
         receive(OUTPUT, {
-            PROJECTION: (data: typeof settings) => {
-                settings = data
-                configure()
+            // sent before the first frame, and again whenever they change
+            PROJECTION: (settings: ProjectorSettings) => {
+                if (settings.config.projectors.some((a) => a.id === settings.projectorId)) renderer?.configure(settings)
             }
         })
         requestAnimationFrame(present)
@@ -56,16 +43,19 @@
 </script>
 
 <!-- the canvas follows the window's size, so a still picture has to be drawn again -->
-<svelte:window on:resize={configure} />
+<svelte:window on:resize={() => renderer?.resized()} />
 
-<canvas bind:this={canvas}></canvas>
+<div bind:this={page}></div>
 
 <style>
-    canvas {
+    div {
         position: fixed;
         inset: 0;
+        background-color: black;
+    }
+    div :global(canvas) {
+        display: block;
         width: 100%;
         height: 100%;
-        background-color: black;
     }
 </style>

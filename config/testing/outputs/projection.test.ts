@@ -3,7 +3,8 @@
 
 import { expect, test } from "@playwright/test"
 import type { Page } from "playwright"
-import { createProjection, setRegion, type ProjectionConfig } from "../../../src/types/Projection"
+import { applyLayout, createProjection, setRegion, setSeam, type ProjectionConfig } from "../../../src/types/Projection"
+import { outputLevel, projectorBlack, projectorWeight } from "../../../src/types/projectionMath"
 import { App, waitFor } from "./app"
 
 type Rgb = number[]
@@ -11,11 +12,14 @@ const RED = [255, 0, 0]
 const GREEN = [0, 255, 0]
 const BLUE = [0, 0, 255]
 const BLACK = [0, 0, 0]
+const gray = (level: number): Rgb => [level, level, level]
 
 const wideStyle = (name: string, background: string) => ({ name, background, aspectRatio: { width: 16, height: 9, outputResolutionAsRatio: true } })
 const styles = {
     halves: wideStyle("Halves", "linear-gradient(90deg, #ff0000 50%, #00ff00 50%)"),
-    blue: wideStyle("Blue", "#0000ff")
+    blue: wideStyle("Blue", "#0000ff"),
+    white: wideStyle("White", "#ffffff"),
+    black: wideStyle("Black", "#000000")
 }
 
 let app: App | null = null
@@ -50,12 +54,12 @@ test("a panoramic output is drawn by two projectors", async () => {
         expect(
             await projectorsShow(
                 [
-                    [[1770, 540], RED],
-                    [[1782, 540], GREEN]
+                    [[1770, 540], blended(projection, 0, 1770, RED)],
+                    [[1782, 540], blended(projection, 0, 1782, GREEN)]
                 ],
                 [
-                    [[138, 540], RED],
-                    [[150, 540], GREEN]
+                    [[138, 540], blended(projection, 1, 138, RED)],
+                    [[150, 540], blended(projection, 1, 150, GREEN)]
                 ]
             )
         ).toBe(true)
@@ -74,7 +78,7 @@ test("a panoramic output is drawn by two projectors", async () => {
                     [
                         [[100, 10], BLACK],
                         [[100, 540], RED],
-                        [[1850, 540], GREEN]
+                        [[1850, 540], blended(larger, 0, 1850, GREEN)]
                     ],
                     [[[1800, 540], GREEN]]
                 ),
@@ -120,6 +124,158 @@ test("a panoramic output is drawn by two projectors", async () => {
         await expect(main.getByText("Could not turn on the projectors.")).toBeVisible()
         await expect(button).toHaveClass(/\boff\b/)
         expect(await windowCount()).toBe(windowsWhenOff)
+    })
+})
+
+test("the seam is blended, and a projector that loses WebGL gets it back", async () => {
+    test.setTimeout(120_000)
+    const projection = createProjection()
+    app = await App.launch([{ id: "pano", name: "Panoramic", ...projection.canvas, fps: 60, style: "white", fields: { omt: false, projection } }], styles, { FS_PROJECTION_WINDOWED: "1" })
+    const main = await mainPage()
+    await waitFor("the output", 20_000, async () => !!(await offscreenWindow()))
+    await main.locator("#output_window_button").click()
+
+    const along = (levels: [number, number][], isColumn = false) => levels.map(([at, level]): [[number, number], Rgb] => [isColumn ? [960, at] : [at, 540], gray(level)])
+    /** changed settings may wait a second for a frame of their canvas size, which never comes here */
+    const showsLevels = (what: string, expected: [[number, number], Rgb][][], limit = 5_000) =>
+        waitFor(
+            what,
+            limit,
+            () => projectorsMatch(2, expected),
+            () => readProjectors(expected.flat().map(([point]) => point))
+        )
+
+    await test.step("half the light of each projector in the middle of the seam", async () => {
+        const p1 = along([
+            [100, 255],
+            [1632 + 72, 237],
+            [1632 + 144, 186],
+            [1632 + 216, 106]
+        ])
+        const p2 = along([
+            [72, 106],
+            [144, 186],
+            [216, 237],
+            [1800, 255]
+        ])
+        await showsLevels("the default seam", [p1, p2], 20_000)
+    })
+
+    await test.step("a narrower seam leaves each projector off past its cut", async () => {
+        await sendProjection(main, setSeam(projection, 0, { start: 1680, end: 1840 }))
+        const p1 = along([
+            [1660, 255],
+            [1760, 186],
+            [1860, 0]
+        ])
+        const p2 = along([
+            [28, 0],
+            [128, 186],
+            [228, 255]
+        ])
+        await showsLevels("the narrower seam", [p1, p2])
+    })
+
+    await test.step("a projector in the middle has two seams, and one above the other fades along the height", async () => {
+        await sendProjection(main, applyLayout(projection, { count: 3 }))
+        const middle = along([
+            [72, 106],
+            [960, 255],
+            [1632 + 216, 106]
+        ])
+        await showsLevels("three projectors", [along([[1632 + 72, 237]]), middle, along([[144, 186]])], 10_000)
+
+        await sendProjection(main, applyLayout(projection, { arrangement: "column" }))
+        const above = along(
+            [
+                [100, 255],
+                [792 + 72, 237],
+                [792 + 216, 106]
+            ],
+            true
+        )
+        await showsLevels("a column", [above, along([[72, 106]], true)])
+    })
+
+    await test.step("curve, gamma, brightness and gain, then black over all of them", async () => {
+        await sendProjection(main, { ...projection, curve: "linear", gamma: 1.8 })
+        await showsLevels("a linear curve", [along([[1632 + 72, 217]]), along([[72, 118]])])
+        await sendProjection(main, { ...projection, curve: "smooth" })
+        await showsLevels("a smooth curve", [along([[1632 + 72, 236]]), along([[72, 110]])])
+
+        const [p1, p2] = projection.projectors
+        await sendProjection(main, { ...projection, blackLevel: 0.1, projectors: [{ ...p1, brightness: 0.5, gain: [1, 0.8, 0.6] }, p2] })
+        const expected: [[number, number], Rgb][] = [
+            [
+                [100, 540],
+                [140, 117, 94]
+            ],
+            [
+                [1776, 540],
+                [93, 74, 56]
+            ]
+        ]
+        await showsLevels("a corrected projector", [expected, along([[1800, 255]])])
+    })
+
+    await test.step("black is lifted where a projector is alone, never in the overlap or past the canvas", async () => {
+        await app!.rest("change_output_style", { outputId: "pano", styleId: "black" })
+        await sendProjection(main, { ...setSeam(projection, 0, { start: 1680, end: 1840 }), blackLevel: 0.03 })
+        const p1 = along([
+            [100, 8],
+            [1660, 0],
+            [1860, 0]
+        ])
+        const p2 = along([
+            [28, 0],
+            [1800, 8]
+        ])
+        await showsLevels("lifted black", [p1, p2])
+
+        const larger = setRegion(setRegion(projection, "p1", { start: 0, size: 2000 }), "p2", { start: 1712, size: 1840 })
+        await sendProjection(main, { ...larger, blackLevel: 0.03 })
+        const pastCanvas: [[number, number], Rgb][] = [
+            [[100, 10], BLACK],
+            [[100, 540], gray(8)]
+        ]
+        await showsLevels("nothing past the canvas", [pastCanvas, along([[1800, 8]])])
+        await sendProjection(main, projection)
+        await app!.rest("change_output_style", { outputId: "pano", styleId: "white" })
+    })
+
+    const showsWhite = (what: string, limit?: number) => showsLevels(what, [along([[100, 255]]), along([[1800, 255]])], limit)
+    const loseContext = `document.querySelector("canvas").getContext("webgl").getExtension("WEBGL_lose_context").loseContext()`
+
+    await test.step("a lost context comes back with the picture, also when it is still", async () => {
+        await showsWhite("white")
+        const nextFrame = `new Promise((resolve) => {
+            addEventListener("message", ({ data }) => data?.type === "STREAM_FRAME" && resolve(true))
+            setTimeout(() => resolve(false), 1000)
+        })`
+        await waitFor("no more frames", 10_000, async () => !(await inFirstProjector(nextFrame)))
+        await inFirstProjector(loseContext)
+        await waitFor("another context", 1_000, () => inFirstProjector(`document.querySelector("canvas")?.getContext("webgl").isContextLost() === false`))
+        await showsWhite("white again", 1_000)
+    })
+
+    await test.step("without WebGL it keeps trying now and then, until it works", async () => {
+        await inFirstProjector(`{
+            ${loseContext}
+            window.attempts = 0
+            window.realGetContext = HTMLCanvasElement.prototype.getContext
+            HTMLCanvasElement.prototype.getContext = () => void window.attempts++
+            null
+        }`)
+        await main.waitForTimeout(3_000)
+        const attempts = await inFirstProjector("window.attempts")
+        expect(attempts).toBeGreaterThanOrEqual(2)
+        expect(attempts).toBeLessThanOrEqual(4)
+        // Chromium paints a canvas that was refused WebGL all white
+        expect(await inFirstProjector(`document.querySelector("canvas")`)).toBeNull()
+        await showsLevels("only P1 black", [along([[100, 0]]), along([[1800, 255]])])
+
+        await inFirstProjector("void (HTMLCanvasElement.prototype.getContext = window.realGetContext)")
+        await showsWhite("white again", 3_000)
     })
 })
 
@@ -401,6 +557,23 @@ function sendProjection(main: Page, projection: ProjectionConfig) {
     return main.evaluate((value) => (window as any).api.send("OUTPUT", { channel: "SET_VALUE", data: { id: "pano", key: "projection", value } }), projection)
 }
 
+/** what projector `index` makes of a color at the pixel column `x` of its own picture (projectors side by side) */
+function blended(projection: ProjectionConfig, index: number, x: number, color: Rgb): Rgb {
+    const { region, output } = projection.projectors[index]
+    const position = region.x + ((x + 0.5) / output.width) * region.width
+    const signal = projectorWeight(projection, index, position) ** (1 / projection.gamma)
+    return color.map((value) => outputLevel((value / 255) * signal, projectorBlack(projection, index, position)) * 255)
+}
+
+/** runs code in the page of the projector on the left */
+function inFirstProjector(code: string): Promise<any> {
+    return app!.app.evaluate(({ BrowserWindow }, code) => {
+        const windows = BrowserWindow.getAllWindows().filter((window) => window.isVisible() && window.isAlwaysOnTop() && window.getTitle() !== "Primary")
+        windows.sort((a, b) => a.getBounds().x - b.getBounds().x)
+        return windows[0].webContents.executeJavaScript(code)
+    }, code)
+}
+
 /** id of the window that renders the whole canvas */
 function offscreenWindow(): Promise<number | undefined> {
     return app!.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((window) => window.webContents.isOffscreen())?.id)
@@ -455,8 +628,12 @@ function readProjectors(points: [number, number][]): Promise<Rgb[][]> {
     }, points)
 }
 
-async function projectorsShow(...expected: [[number, number], Rgb][][]): Promise<boolean> {
-    const near = (a: Rgb, b: Rgb) => a.every((v, i) => Math.abs(v - b[i]) <= 40)
+function projectorsShow(...expected: [[number, number], Rgb][][]): Promise<boolean> {
+    return projectorsMatch(40, expected)
+}
+
+async function projectorsMatch(tolerance: number, expected: [[number, number], Rgb][][]): Promise<boolean> {
+    const near = (a: Rgb, b: Rgb) => a.every((v, i) => Math.abs(v - b[i]) <= tolerance)
     const read = await readProjectors(expected.flat().map(([point]) => point))
     if (read.length !== expected.length) return false
 

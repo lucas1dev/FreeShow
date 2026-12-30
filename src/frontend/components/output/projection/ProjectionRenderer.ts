@@ -1,96 +1,212 @@
-// Draws one projector's region of the virtual canvas with WebGL, at the display's own pixel count.
+// Draws one projector's part of the virtual canvas with WebGL, at the display's own pixel count.
 
-import type { ProjectionConfig, ProjectorConfig } from "../../../../types/Projection"
+import type { BlendCurve, Size } from "../../../../types/Projection"
+import { projectorEdges } from "../../../../types/projectionMath"
 import type { StreamFrame } from "../../drawer/live/streamCanvas"
+import { SettingsQueue, type ProjectorSettings } from "./settingsQueue"
 
-// `region`: the projector's part of the frame, in fractions of it (x, y, width, height)
-const VERTEX_SHADER = "attribute vec2 a;uniform vec4 region;varying vec2 v;void main(){v=region.xy+vec2(a.x+1.0,1.0-a.y)*0.5*region.zw;gl_Position=vec4(a,0.0,1.0);}"
-const FRAGMENT_SHADER = [
-    "precision highp float;varying vec2 v;uniform sampler2D frame;",
-    "void main(){",
-    // no light past the edge of the canvas
-    " vec2 inside=step(vec2(0.0),v)*step(v,vec2(1.0));",
+// `region`: the projector's part of the canvas (x, y, width, height). It and `point` are fractions of the canvas
+const VERTEX_SHADER = `
+attribute vec2 corner;
+uniform vec4 region;
+varying vec2 point;
+
+void main() {
+    point = region.xy + vec2(corner.x + 1.0, 1.0 - corner.y) * 0.5 * region.zw;
+    gl_Position = vec4(corner, 0.0, 1.0);
+}`
+
+const CURVES: BlendCurve[] = ["cosine", "linear", "smooth"]
+
+// The formulas of projectionMath.ts, under the same names: change both together.
+// Ranges are (start, end) in canvas px, along the arrangement axis
+const FRAGMENT_SHADER = `
+precision highp float;
+
+varying vec2 point;
+uniform sampler2D frame;
+uniform vec2 canvasAlong; // canvas size along the arrangement axis, 0 across it
+uniform vec2 fadeIn;
+uniform vec2 fadeOut;
+uniform vec2 overlapBefore;
+uniform vec2 overlapAfter;
+uniform int curve; // index in CURVES
+uniform float gamma;
+uniform vec3 gain; // with the brightness
+uniform float blackLevel;
+
+float blendWeight(float t) {
+    float x = clamp(t, 0.0, 1.0);
+
+    if (curve == 1) return x;
+    if (curve == 2) return x * x * (3.0 - 2.0 * x);
+    return 0.5 - 0.5 * cos(3.14159265 * x);
+}
+
+float projectorWeight(float position) {
+    float before = blendWeight((position - fadeIn.x) / (fadeIn.y - fadeIn.x));
+    float after = blendWeight((fadeOut.y - position) / (fadeOut.y - fadeOut.x));
+    return before * after;
+}
+
+bool isWithin(vec2 range, float position) {
+    return position >= range.x && position < range.y;
+}
+
+float projectorBlack(float position) {
+    return isWithin(overlapBefore, position) || isWithin(overlapAfter, position) ? 0.0 : blackLevel;
+}
+
+vec3 outputLevel(vec3 signal, float black) {
+    return black + (1.0 - black) * signal;
+}
+
+void main() {
+    float position = dot(point, canvasAlong);
+
     // presented frames are always BGRA (senderWorker.ts)
-    " gl_FragColor=vec4(texture2D(frame,v).bgr*inside.x*inside.y,1.0);}"
-].join("")
+    vec3 signal = texture2D(frame, point).bgr * pow(projectorWeight(position), 1.0 / gamma) * gain;
+    vec3 color = outputLevel(signal, projectorBlack(position));
+
+    // no light past the edge of the canvas
+    vec2 inside = step(vec2(0.0), point) * step(point, vec2(1.0));
+    gl_FragColor = vec4(color * inside.x * inside.y, 1.0);
+}`
+
+// between attempts to get WebGL, which the system can refuse for a while after the graphics card restarted
+const RETRY_MS = 1000
 
 export class ProjectionRenderer {
     private gl: WebGLRenderingContext | null = null
-    private regionUniform: WebGLUniformLocation | null = null
-    private region = [0, 0, 1, 1]
-    private frameSize = "" // of the last frame, which stays in the texture
+    private nextAttempt = 0
+    private reportedFailure = false
 
-    configure(projector: ProjectorConfig, config: ProjectionConfig) {
-        const { region } = projector
-        const { width, height } = config.canvas
-        this.region = [region.x / width, region.y / height, region.width / width, region.height / height]
+    private settings = new SettingsQueue()
+    private frame: Size | null = null // of the last frame, which stays in the texture
+    private drawn: ProjectorSettings | null = null // null: draw again, even without a new frame
 
-        // a still picture sends no new frame
-        if (this.gl && this.frameSize) this.render(this.gl)
+    /** `page`: gets the canvas while there is something to draw with; `requestFrame`: a still picture sends no frame by itself */
+    constructor(
+        private page: HTMLElement,
+        private requestFrame: () => void
+    ) {}
+
+    configure(settings: ProjectorSettings) {
+        this.settings.add(settings, performance.now())
     }
 
-    /** false: no WebGL. The frame's buffer can be reused once this returns */
-    draw(canvas: HTMLCanvasElement, frame: StreamFrame): boolean {
-        if (!this.gl) this.gl = this.createContext(canvas)
-        const gl = this.gl
-        if (!gl) return false
-
-        const { xres, yres } = frame
-        const data = frame.data instanceof Uint8Array ? frame.data : new Uint8Array(frame.data)
-        const size = `${xres}x${yres}`
-        if (this.frameSize === size) gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, xres, yres, gl.RGBA, gl.UNSIGNED_BYTE, data)
-        else gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, xres, yres, 0, gl.RGBA, gl.UNSIGNED_BYTE, data)
-        this.frameSize = size
-
-        this.render(gl)
-        return true
+    /** the window has another size */
+    resized() {
+        this.drawn = null
     }
 
-    destroy() {
-        this.gl?.getExtension("WEBGL_lose_context")?.loseContext()
-        this.gl = null
-        this.frameSize = ""
+    /** call on every display refresh, with the next frame if there is one. Its buffer can be reused once this returns */
+    refresh(frame: StreamFrame | null, now: number) {
+        const gl = this.gl || this.restart(now)
+        if (!gl) return
+        if (frame) this.upload(gl, frame)
+
+        const settings = this.frame && this.settings.pick(this.frame, now)
+        if (settings && (frame || settings !== this.drawn)) this.draw(gl, settings)
     }
 
-    private render(gl: WebGLRenderingContext) {
+    private upload(gl: WebGLRenderingContext, { xres, yres, data }: StreamFrame) {
+        const pixels = data instanceof Uint8Array ? data : new Uint8Array(data)
+        if (this.frame?.width === xres && this.frame.height === yres) gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, xres, yres, gl.RGBA, gl.UNSIGNED_BYTE, pixels)
+        else gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, xres, yres, 0, gl.RGBA, gl.UNSIGNED_BYTE, pixels)
+        this.frame = { width: xres, height: yres }
+    }
+
+    private draw(gl: WebGLRenderingContext, settings: ProjectorSettings) {
         const { canvas } = gl
         const width = Math.round(window.innerWidth * window.devicePixelRatio)
         const height = Math.round(window.innerHeight * window.devicePixelRatio)
         if (canvas.width !== width || canvas.height !== height) {
             canvas.width = width
             canvas.height = height
+            gl.viewport(0, 0, width, height)
         }
 
-        gl.viewport(0, 0, width, height)
-        gl.uniform4fv(this.regionUniform, this.region)
+        if (settings !== this.drawn) this.setUniforms(gl, settings)
+        this.drawn = settings
         gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4)
     }
 
-    private createContext(canvas: HTMLCanvasElement): WebGLRenderingContext | null {
+    private setUniforms(gl: WebGLRenderingContext, { projectorId, config }: ProjectorSettings) {
+        const { canvas, arrangement, projectors, curve, gamma, blackLevel } = config
+        const index = projectors.findIndex((a) => a.id === projectorId)
+        const { region, gain, brightness } = projectors[index]
+        const { fadeIn, fadeOut, overlapBefore, overlapAfter } = projectorEdges(config, index)
+
+        const program = gl.getParameter(gl.CURRENT_PROGRAM)
+        const uniform = (name: string) => gl.getUniformLocation(program, name)
+
+        gl.uniform4f(uniform("region"), region.x / canvas.width, region.y / canvas.height, region.width / canvas.width, region.height / canvas.height)
+        gl.uniform2f(uniform("canvasAlong"), arrangement === "row" ? canvas.width : 0, arrangement === "row" ? 0 : canvas.height)
+        gl.uniform2f(uniform("fadeIn"), fadeIn.start, fadeIn.end)
+        gl.uniform2f(uniform("fadeOut"), fadeOut.start, fadeOut.end)
+        gl.uniform2f(uniform("overlapBefore"), overlapBefore.start, overlapBefore.end)
+        gl.uniform2f(uniform("overlapAfter"), overlapAfter.start, overlapAfter.end)
+        gl.uniform1i(uniform("curve"), CURVES.indexOf(curve))
+        gl.uniform1f(uniform("gamma"), gamma)
+        gl.uniform3f(uniform("gain"), gain[0] * brightness, gain[1] * brightness, gain[2] * brightness)
+        gl.uniform1f(uniform("blackLevel"), blackLevel)
+    }
+
+    /// CONTEXT ///
+
+    // The first context, or another one after it was lost, always with a canvas of its own.
+    // Chromium paints a canvas that lost its context, or was refused one, all white: it must not be on the page
+    private restart(now: number): WebGLRenderingContext | null {
+        if (now < this.nextAttempt) return null
+        this.nextAttempt = now + RETRY_MS
+
+        const canvas = document.createElement("canvas")
         const gl = canvas.getContext("webgl", { alpha: false, antialias: false, depth: false, stencil: false })
-        const program = gl?.createProgram()
-        if (!gl || !program) return null
+        if (!gl || !this.prepare(gl)) {
+            gl?.getExtension("WEBGL_lose_context")?.loseContext() // a page can only have a few
+            if (!this.reportedFailure) console.error("[projection] WebGL is not available, so this projector stays black until it is")
+            this.reportedFailure = true
+            return null
+        }
+
+        // as when the graphics card restarts
+        canvas.addEventListener("webglcontextlost", () => {
+            canvas.remove()
+            this.gl = null
+            this.frame = null
+            this.drawn = null
+        })
+        this.page.append(canvas)
+        this.gl = gl
+        this.reportedFailure = false
+        this.requestFrame()
+        return gl
+    }
+
+    private prepare(gl: WebGLRenderingContext): boolean {
+        const program = gl.createProgram()
+        if (!program) return false
 
         for (const [type, source] of [
             [gl.VERTEX_SHADER, VERTEX_SHADER],
             [gl.FRAGMENT_SHADER, FRAGMENT_SHADER]
         ] as const) {
             const shader = gl.createShader(type)
-            if (!shader) return null
+            if (!shader) return false
             gl.shaderSource(shader, source)
             gl.compileShader(shader)
             gl.attachShader(program, shader)
         }
         gl.linkProgram(program)
-        if (!gl.getProgramParameter(program, gl.LINK_STATUS)) return null
+        if (!gl.getProgramParameter(program, gl.LINK_STATUS)) return false
         gl.useProgram(program)
-        this.regionUniform = gl.getUniformLocation(program, "region")
 
         gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer())
         gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW)
-        const position = gl.getAttribLocation(program, "a")
-        gl.enableVertexAttribArray(position)
-        gl.vertexAttribPointer(position, 2, gl.FLOAT, false, 0, 0)
+        const corner = gl.getAttribLocation(program, "corner")
+        gl.enableVertexAttribArray(corner)
+        gl.vertexAttribPointer(corner, 2, gl.FLOAT, false, 0, 0)
 
         gl.bindTexture(gl.TEXTURE_2D, gl.createTexture())
         // linear: the region is scaled when the projector's size differs from its part of the canvas
@@ -99,6 +215,6 @@ export class ProjectionRenderer {
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
 
-        return gl
+        return true
     }
 }
