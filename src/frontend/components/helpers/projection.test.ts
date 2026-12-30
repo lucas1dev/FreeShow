@@ -331,6 +331,26 @@ describe("ajuste contínuo", () => {
         expect(saved()).toMatchObject({ blackLevel: 0.1, seams: [{ start: 1700 }] })
     })
 
+    it("não reabre um projetor que perdeu a janela, nem pergunta: o aviso fica, e só Aplicar faz isso", () => {
+        const ignored = () => turnedOn(config, { p1: "2" })
+        ignored()
+        for (let i = 1; i <= 5; i++) {
+            drag(1640 + i)
+            nextFrame(40)
+            expect(isPending()).toBe(true)
+            expect(state()?.config).toEqual(config)
+            ignored() // the answer
+            expect(isPending()).toBe(true)
+        }
+        expect(channels()).toEqual(Array(5).fill("SET_VALUE"))
+        expect(saved().seams[0].start).toBe(1645)
+        expect(get(activePopup)).toBe(null)
+
+        applyProjection("pano")
+        expect(h.sent.pop()).toMatchObject({ channel: "PROJECTION_START", data: { config: saved() } })
+        expect(get(activePopup)).toBe("confirm_projection")
+    })
+
     it("uma saída apagada enquanto esperava não volta", () => {
         drag(1700)
         outputs.set({})

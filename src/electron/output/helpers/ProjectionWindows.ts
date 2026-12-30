@@ -47,6 +47,12 @@ export class ProjectionWindows {
             mainWindow.on("move", () => {
                 if (this.operatorDisplayId() !== this.sentOperatorDisplayId) this.sendEnvironment()
             })
+
+            // whatever happens next: a page that crashed twice in a minute is not loaded again
+            mainWindow.webContents.on("render-process-gone", () => this.endTransient())
+            mainWindow.webContents.on("did-start-navigation", (details) => {
+                if (details.isMainFrame && !details.isSameDocument) this.endTransient()
+            })
         }
 
         const environment = this.environment()
@@ -110,6 +116,11 @@ export class ProjectionWindows {
     /** to compare, while a button is pressed. Not a setting: nothing remembers it, and a page that starts is normal */
     static showUnblended(outputId: string, active: boolean) {
         for (const { ready, window } of this.windowsOf(outputId)) if (ready && !window.isDestroyed()) window.webContents.send(OUTPUT, { channel: "PROJECTION_UNBLENDED", data: active })
+    }
+
+    /** the page of the interface went away: what the projectors only show while it asks for it has nobody left to end it */
+    private static endTransient() {
+        for (const outputId of this.configs.keys()) this.showUnblended(outputId, false)
     }
 
     /** a window without its display closes, before the system drops it over the operator's controls */

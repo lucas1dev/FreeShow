@@ -64,7 +64,10 @@ const ADJUST_INTERVAL = 30 // ms
 const adjustments = new Map<string, ((config: ProjectionConfig) => ProjectionConfig)[]>()
 let lastAdjusted = -ADJUST_INTERVAL
 
-/** for changes that follow the pointer or a held key: saves in a display frame, with every change until then */
+/**
+ * For changes that follow the pointer or a held key: saves in a display frame, with every change until then.
+ * Never moves a projector to another display, which would ask in the middle of a drag: until "Apply", the projectors ignore it
+ */
 export function adjustProjection(outputId: string, change: (config: ProjectionConfig) => ProjectionConfig) {
     const waiting = adjustments.get(outputId)
     if (waiting) return void waiting.push(change)
@@ -80,28 +83,29 @@ export function adjustProjection(outputId: string, change: (config: ProjectionCo
         if (!saved) return
 
         const adjusted = changes.reduce((config, apply) => apply(config), saved)
-        saveProjection(outputId, adjusted)
+        saveProjection(outputId, adjusted, false)
     })
 }
 
-export function saveProjection(outputId: string, config: ProjectionConfig) {
+export function saveProjection(outputId: string, config: ProjectionConfig, mayAsk = true) {
     const saved = get(outputs)[outputId]?.projection
     if (!saved || JSON.stringify(saved) === JSON.stringify(config)) return
 
     storeProjection(outputId, config)
-    applyProjection(outputId)
+    applyProjection(outputId, mayAsk)
 }
 
-/** gives the saved settings to projectors that are on; if one goes to another display, asks if the picture appeared */
-export function applyProjection(outputId: string) {
+/** gives the saved settings to projectors that are on; if one goes to another display, asks if the picture appeared, or changes nothing */
+export function applyProjection(outputId: string, mayAsk = true) {
     const { enabled, projection } = get(outputs)[outputId]
     if (!enabled || !projection) return
 
     const inUse = projectionInUse(outputId)
-    if (inUse && projectorsAccept(projection, inUse)) {
+    const isMoved = !!inUse && changesDisplay(projection, inUse.displays || {})
+    if (inUse && (!isMoved || mayAsk) && projectorsAccept(projection, inUse)) {
         // the answer of the main process corrects it; until then the page would say that this is not applied
         outputState.update((a) => a.map((state) => (state === inUse ? { ...state, config: projection } : state)))
-        if (changesDisplay(projection, inUse.displays || {})) return startProjection(outputId, projection)
+        if (isMoved) return startProjection(outputId, projection)
     }
     send(OUTPUT, ["SET_VALUE"], { id: outputId, key: "projection", value: projection, revision: nextRevision(outputId) })
 }

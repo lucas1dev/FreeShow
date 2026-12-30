@@ -2,7 +2,7 @@
 // One output drawn by two projector windows. FS_PROJECTION_WINDOWED simulates the projectors, so one display is enough.
 
 import { expect, test } from "@playwright/test"
-import type { Page } from "playwright"
+import type { Locator, Page } from "playwright"
 import { applyLayout, createProjection, setRegion, setSeam, type ProjectionConfig } from "../../../src/types/Projection"
 import { outputLevel, projectorBlack, projectorWeight } from "../../../src/types/projectionMath"
 import { App, waitFor } from "./app"
@@ -287,15 +287,7 @@ test("the seam is adjusted in the settings while the projectors show it", async 
     await waitFor("the output", 20_000, async () => !!(await offscreenWindow()))
     await main.locator("#output_window_button").click()
 
-    const button = (text: string) => main.getByRole("button", { name: text })
-    const step = (name: string) => main.locator(".steps button", { hasText: name })
-    const field = (label: string) => main.locator(".textfield").filter({ has: main.locator("label", { hasText: label }) })
-    const input = (label: string) => field(label).locator("input[type=text]")
-    const type = async (label: string, value: number) => {
-        await input(label).fill(String(value))
-        await input(label).press("Enter")
-    }
-    const handle = (edge: "Start" | "End") => main.getByRole("slider", { name: `${edge} of the seam` })
+    const { button, step, field, input, type, handle } = blendingControls(main)
     const openBlending = async () => {
         await main.locator('button[data-title^="Settings"]').click()
         await button("Outputs").first().click()
@@ -330,7 +322,7 @@ test("the seam is adjusted in the settings while the projectors show it", async 
         const values: any[] = ((globalThis as any).sentValues = [])
         ;(globalThis as any).sentLists = 0
         ipcMain.on("OUTPUT", (_e, message) => {
-            if (message.channel === "SET_VALUE") values.push(message.data.value)
+            if (message.channel === "SET_VALUE" && message.data.key === "projection") values.push(message.data.value)
             if (message.channel === "OUTPUTS") (globalThis as any).sentLists++
         })
         const { webContents } = BrowserWindow.getAllWindows().find((window) => window.isVisible() && !window.isAlwaysOnTop())!
@@ -359,6 +351,27 @@ test("the seam is adjusted in the settings while the projectors show it", async 
         await type("Start (px)", 1900)
         await showsSeam(1832, 1840)
         await type("Start (px)", 1680)
+        await showsSeam(1680, 1840)
+    })
+
+    await test.step("a field shows what is typed, never the old number again, and only sends the whole number", async () => {
+        const before = (await sentValues()).length
+        const seen = await watchValues(input("Start (px)"))
+        await input("Start (px)").selectText()
+        await main.keyboard.type("1660", { delay: 60 })
+        expect(await sentValues()).toHaveLength(before)
+        await main.keyboard.press("Enter")
+        await showsSeam(1660, 1840)
+        const typed = await seen()
+        expect(["1680", "1", "16", "166", "1660"]).toEqual(expect.arrayContaining(typed))
+        expect(typed.lastIndexOf("1680")).toBe(0)
+
+        // held: every repetition counts
+        for (let i = 0; i < 20; i++) await main.keyboard.down("ArrowUp")
+        await main.keyboard.up("ArrowUp")
+        await showsSeam(1680, 1840)
+        const held = (await seen()).slice((await seen()).indexOf("1660")).map(Number)
+        expect(held).toEqual([...held].sort((a, b) => a - b))
     })
 
     await test.step("with the arrow keys", async () => {
@@ -456,20 +469,107 @@ test("the seam is adjusted in the settings while the projectors show it", async 
         await expect(input("Gamma")).toHaveValue("1.8")
     })
 
-    await test.step("projectors that do not overlap have no seam to adjust", async () => {
+    await test.step("projectors that are off have nothing to compare", async () => {
         await main.locator("#output_window_button").click()
         await main.locator("#output_window_button").click() // the first click only asks
         await expect(button("View without blending")).toBeDisabled()
+        await main.locator("#output_window_button").click()
+        await expect(button("View without blending")).toBeEnabled()
+    })
 
+    await test.step("projectors that do not overlap have no seam to adjust, and those that are on do not take it", async () => {
         await step("Screens").click()
         await main.getByRole("switch").filter({ hasText: "Adjust each projector" }).click()
         await field("Start (px)").nth(1).locator("input[type=text]").fill("1920")
         await field("Start (px)").nth(1).locator("input[type=text]").press("Enter")
         await step("Blending").click()
         await expect(main.getByText("P1 and P2 do not overlap, so there is no seam to adjust.")).toBeVisible()
+        await expect(main.getByText("These changes are not on the projectors yet.")).toBeVisible()
         await expect(input("Gamma")).toHaveCount(0)
         await button("Go to Screens").click()
         await expect(main.getByText("It does not overlap the previous projector.")).toBeVisible()
+    })
+})
+
+test("the second seam of a column is adjusted up and down, on its two projectors", async () => {
+    test.setTimeout(120_000)
+    const projection = applyLayout(createProjection(), { count: 3, arrangement: "column" })
+    app = await App.launch([{ id: "pano", name: "Panoramic", ...projection.canvas, fps: 60, style: "white", fields: { omt: false, projection } }], styles, { FS_PROJECTION_WINDOWED: "1" })
+    const main = await mainPage()
+    await waitFor("the output", 20_000, async () => !!(await offscreenWindow()))
+    await main.locator("#output_window_button").click()
+    const { button, step, field, input, handle } = blendingControls(main)
+
+    const [first, second] = projection.seams
+    /** the first seam stays, whatever happens to the second */
+    const showsSecond = async (start: number, end: number) => {
+        await expect(input("Start (px)")).toHaveValue(String(start))
+        await expect(input("End (px)")).toHaveValue(String(end))
+        const config = setSeam(projection, 1, { start, end })
+        const pointsOf = (index: number, seams: { start: number; end: number }[]) =>
+            seams
+                .flatMap((seam) => [seam.start + 20, Math.round((seam.start + seam.end) / 2), seam.end - 20])
+                .map((y): [[number, number], Rgb] => {
+                    const at = y - projection.projectors[index].region.y
+                    return [[960, at], blended(config, index, at, [255, 255, 255])]
+                })
+        const expected = [pointsOf(0, [first]), pointsOf(1, [first, { start, end }]), pointsOf(2, [{ start, end }])]
+        await waitFor(
+            `the second seam from ${start} to ${end}`,
+            10_000,
+            () => projectorsMatch(4, expected),
+            async () => ({ expected, read: await readProjectors(expected.flat().map(([point]) => point)) })
+        )
+    }
+
+    await main.locator('button[data-title^="Settings"]').click()
+    await button("Outputs").first().click()
+    await step("Blending").click()
+    await expect(input("Start (px)")).toHaveValue(String(first.start))
+    await field("Seam").locator("[role=button]").first().click()
+    await main.locator("li[role=option]", { hasText: "P2 and P3" }).click()
+    await showsSecond(second.start, second.end)
+
+    let start = second.start
+    await test.step("by dragging", async () => {
+        await handle("Start").scrollIntoViewIfNeeded()
+        const { x, y, width, height } = (await handle("Start").locator(".knob").boundingBox())!
+        await main.mouse.move(x + width / 2, y + height / 2)
+        await main.mouse.down()
+        await main.mouse.move(x + width / 2 + 80, y + height / 2, { steps: 5 })
+        await showsSecond(start, second.end) // sideways is not a direction here
+        await main.mouse.move(x + width / 2 + 80, y + height / 2 + 40, { steps: 10 })
+        // the picture is the overlap of 288 px with half as much on each side
+        const { height: viewHeight } = (await main.locator(".view").boundingBox())!
+        start = Math.round(start + (40 * 2 * 288) / viewHeight)
+        expect(start).toBeGreaterThan(second.start + 50)
+        await showsSecond(start, second.end)
+        await main.mouse.up()
+    })
+
+    await test.step("with the arrow keys", async () => {
+        await handle("Start").focus()
+        await main.keyboard.press("ArrowDown")
+        await main.keyboard.press("Shift+ArrowUp")
+        await showsSecond(start - 9, second.end)
+        await handle("End").focus()
+        await main.keyboard.press("Shift+ArrowUp")
+        await showsSecond(start - 9, second.end - 10)
+    })
+
+    await test.step("blending comes back when the interface crashes with the button held", async () => {
+        const cut: [number, number] = [960, start - 20 - projection.projectors[2].region.y]
+        const cutShows = async (level: number) => (await readProjectors([cut]))[2]?.[0]?.[0] === level
+        await waitFor("the cut of P3", 3_000, () => cutShows(0))
+        await button("View without blending").hover()
+        await main.mouse.down()
+        await waitFor("no blending", 3_000, () => cutShows(255))
+        await app!.app.evaluate(({ BrowserWindow }) => {
+            const { webContents } = BrowserWindow.getAllWindows().find((window) => window.isVisible() && !window.isAlwaysOnTop())!
+            webContents.reload = () => {} // what a new page does is not the point
+            webContents.forcefullyCrashRenderer()
+        })
+        await waitFor("blending again", 3_000, () => cutShows(0))
     })
 })
 
@@ -751,10 +851,40 @@ function sendProjection(main: Page, projection: ProjectionConfig) {
     return main.evaluate((value) => (window as any).api.send("OUTPUT", { channel: "SET_VALUE", data: { id: "pano", key: "projection", value } }), projection)
 }
 
-/** what projector `index` makes of a color at the pixel column `x` of its own picture (projectors side by side) */
-function blended(projection: ProjectionConfig, index: number, x: number, color: Rgb): Rgb {
+function blendingControls(main: Page) {
+    const field = (label: string) => main.locator(".textfield").filter({ has: main.locator("label", { hasText: label }) })
+    const input = (label: string) => field(label).locator("input[type=text]")
+    return {
+        button: (text: string) => main.getByRole("button", { name: text }),
+        step: (name: string) => main.locator(".steps button", { hasText: name }),
+        field,
+        input,
+        type: async (label: string, value: number) => {
+            await input(label).fill(String(value))
+            await input(label).press("Enter")
+        },
+        handle: (edge: "Start" | "End") => main.getByRole("slider", { name: `${edge} of the seam` })
+    }
+}
+
+/** from now on, every value that the field shows in a display frame */
+async function watchValues(input: Locator): Promise<() => Promise<string[]>> {
+    await input.evaluate((element: any) => {
+        element.seen = [element.value]
+        const note = () => {
+            if (element.value !== element.seen[element.seen.length - 1]) element.seen.push(element.value)
+            requestAnimationFrame(note)
+        }
+        note()
+    })
+    return () => input.evaluate((element: any) => element.seen)
+}
+
+/** what projector `index` makes of a color at `at` of its own picture: a pixel column, or a row when one is above the other */
+function blended(projection: ProjectionConfig, index: number, at: number, color: Rgb): Rgb {
     const { region, output } = projection.projectors[index]
-    const position = region.x + ((x + 0.5) / output.width) * region.width
+    const isRow = projection.arrangement === "row"
+    const position = isRow ? region.x + ((at + 0.5) / output.width) * region.width : region.y + ((at + 0.5) / output.height) * region.height
     const signal = projectorWeight(projection, index, position) ** (1 / projection.gamma)
     return color.map((value) => outputLevel((value / 255) * signal, projectorBlack(projection, index, position)) * 255)
 }

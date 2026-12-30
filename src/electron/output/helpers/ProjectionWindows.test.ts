@@ -5,7 +5,7 @@ import { applyLayout, createProjection, setScreen, type DisplayInfo, type Projec
 // The rules of projectors that are on, with fake windows and displays. The real ones are in config/testing/outputs/projection.test.ts
 
 // stack: the open windows, the one in front last
-const h = vi.hoisted(() => ({ displays: [] as any[], operator: 1, sent: [] as { channel: string; data: any }[], outputs: {} as { [id: string]: any }, stack: [] as any[], toPages: [] as [any, { channel: string; data: any }][], createOutput: vi.fn() }))
+const h = vi.hoisted(() => ({ displays: [] as any[], operator: 1, sent: [] as { channel: string; data: any }[], outputs: {} as { [id: string]: any }, stack: [] as any[], toPages: [] as [any, { channel: string; data: any }][], mainPage: {} as { [event: string]: (...args: any[]) => void }, createOutput: vi.fn() }))
 
 vi.mock("electron", () => {
     class BrowserWindow {
@@ -40,7 +40,8 @@ vi.mock("electron", () => {
     return { BrowserWindow, screen: { getAllDisplays: () => [...h.displays], getPrimaryDisplay: operatorDisplay, getDisplayMatching: operatorDisplay } }
 })
 vi.mock("../..", () => {
-    const mainWindow = { getBounds: () => ({ x: 2000, y: 0, width: 1920, height: 1080 }), isDestroyed: () => false } // display 1
+    const webContents = { on: (event: string, listener: () => void) => (h.mainPage[event] = listener) }
+    const mainWindow = { getBounds: () => ({ x: 2000, y: 0, width: 1920, height: 1080 }), isDestroyed: () => false, on: () => {}, webContents } // display 1
     return { getMainWindow: () => mainWindow, mainWindow, isMac: true, loadWindowContent: () => {}, toApp: (_id: string, message: any) => h.sent.push(message) }
 })
 vi.mock("../../capture/CaptureHelper", () => ({ CaptureHelper: { MAX_CONFIGURABLE_FPS: 60, updateRenderRate: () => {} } }))
@@ -126,6 +127,27 @@ describe("ver sem mesclagem", () => {
         pagesReady()
         expect(received()).toEqual([])
         expect(h.toPages.map(([_, a]) => a.channel)).toEqual(["PROJECTION", "PROJECTION"])
+    })
+
+    it("acaba quando a página da interface cai ou recarrega, quantas vezes for", () => {
+        ProjectionWindows.followEnvironment()
+        const crash = () => h.mainPage["render-process-gone"]({}, { reason: "crashed" })
+        const navigate = (isMainFrame: boolean, isSameDocument: boolean) => h.mainPage["did-start-navigation"]({ isMainFrame, isSameDocument })
+
+        for (const goAway of [crash, crash, () => navigate(true, false)]) {
+            h.toPages.length = 0
+            ProjectionWindows.showUnblended("pano", true)
+            goAway()
+            expect(received()).toEqual([
+                [0, true],
+                [0, false]
+            ])
+        }
+
+        h.toPages.length = 0
+        navigate(false, false)
+        navigate(true, true)
+        expect(received()).toEqual([])
     })
 })
 

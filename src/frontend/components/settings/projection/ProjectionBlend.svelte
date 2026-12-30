@@ -30,6 +30,7 @@
     let selected = 0
     $: index = Math.min(selected, config.seams.length - 1)
     $: seam = config.seams[index]
+    $: hasSeam = overlapsInOrder(config, index, index + 1)
     $: cuts = seamCuts(config, index)
     $: names = config.projectors.map((a) => a.name)
     $: seamOptions = config.seams.map((_, i) => ({ value: String(i), label: translateText("projection.seam_between", null, names.slice(i, i + 2)) }))
@@ -59,7 +60,7 @@
     </div>
 {/if}
 
-{#if overlapsInOrder(config, index, index + 1)}
+{#if hasSeam}
     <SeamEditor {outputId} {config} {index} on:move={(e) => moveTo(e.detail.edge, e.detail.to)} on:step={(e) => moveBy(e.detail.edge, e.detail.by)} />
 
     <div class="info">
@@ -72,8 +73,8 @@
 
         <div>
             <InputRow>
-                <MaterialNumberInput label="projection.start (px)" value={seam.start} {...seamEdgeRange(config, index, "start")} maxDecimals={0} on:change={(e) => moveTo("start", e.detail)} applyOnRelease />
-                <MaterialNumberInput label="projection.end (px)" value={seam.end} {...seamEdgeRange(config, index, "end")} maxDecimals={0} on:change={(e) => moveTo("end", e.detail)} applyOnRelease />
+                <MaterialNumberInput label="projection.start (px)" value={seam.start} {...seamEdgeRange(config, index, "start")} maxDecimals={0} on:change={(e) => moveTo("start", e.detail)} />
+                <MaterialNumberInput label="projection.end (px)" value={seam.end} {...seamEdgeRange(config, index, "end")} maxDecimals={0} on:change={(e) => moveTo("end", e.detail)} />
             </InputRow>
             <MaterialDropdown label="projection.curve" value={config.curve} options={curves} on:change={(e) => adjust((a) => ({ ...a, curve: e.detail }))} />
             <ProjectionSlider indent="33%" label="projection.gamma" value={config.gamma} {...gamma} step={0.05} on:change={(e) => adjust((a) => ({ ...a, gamma: e.detail }))} />
@@ -91,21 +92,23 @@
     <div class="tip">
         <Tip value="projection.blend_tip" />
     </div>
-
-    <UnappliedNotice {outputId} {projection} />
-
-    <div class="buttons">
-        <MaterialButton variant="outlined" icon="reset" on:click={() => adjust((a) => setSeam(a, index, physicalOverlap(a, index)))}>
-            <T id="actions.reset" />
-        </MaterialButton>
-        <UnblendedButton {outputId} disabled={!isOn} />
-    </div>
 {:else}
     <div class="noSeam">
         <p>{translateText("projection.no_seam", null, names.slice(index, index + 2))}</p>
         <MaterialButton variant="outlined" icon="back" on:click={() => dispatch("screens")}>
             <T id="projection.go_to_screens" />
         </MaterialButton>
+    </div>
+{/if}
+
+<UnappliedNotice {outputId} {projection} />
+
+{#if hasSeam}
+    <div class="buttons">
+        <MaterialButton variant="outlined" icon="reset" on:click={() => adjust((a) => setSeam(a, index, physicalOverlap(a, index)))}>
+            <T id="actions.reset" />
+        </MaterialButton>
+        <UnblendedButton {outputId} disabled={!isOn} />
     </div>
 {/if}
 
