@@ -10,6 +10,7 @@ import { useOutputPanel } from "./OutputAlwaysOnTop"
 import { OutputPresenter } from "./OutputPresenter"
 import { OutputVisibility } from "./OutputVisibility"
 import { RevertTimer } from "./projectionRevert"
+import { spanAgain } from "./outputSpan"
 import { lowestRefresh, outputIdOf, presentTargetsFor, windowedBounds } from "./projectionTargets"
 import { RenderGroups } from "./RenderGroups"
 
@@ -69,7 +70,8 @@ export class ProjectionWindows {
 
     /** false: no projector window exists, because something keeps them from turning on */
     static show(outputId: string, config: ProjectionConfig): boolean {
-        if (this.hasWindows(outputId)) this.update(outputId, config)
+        if (config.layout === "span") this.apply(outputId, config)
+        else if (this.hasWindows(outputId)) this.update(outputId, config)
         // checked here because the displays may have changed since the projection was set up
         else if (blockingIssues(projectionIssues(config, this.environment())).length) return false
         else this.apply(outputId, config)
@@ -82,7 +84,11 @@ export class ProjectionWindows {
      * A projector that lost its display does not hold back the others, and stays without a window until `tryOut`
      */
     static update(outputId: string, config: ProjectionConfig) {
-        if (this.hasWindows(outputId) && !changesDisplay(config, this.displaysInUse(outputId))) this.change(outputId, config, [])
+        if (!this.hasWindows(outputId)) return
+
+        // it goes where the output was placed
+        if (config.layout === "span") this.apply(outputId, config)
+        else if (!changesDisplay(config, this.displaysInUse(outputId))) this.change(outputId, config, [])
     }
 
     /** turns on or changes the projectors until `confirm`; `onTimeout` should call `revert`. false: refused, nothing changed */
@@ -154,8 +160,10 @@ export class ProjectionWindows {
 
     /** a window without its display closes, before the system drops it over the operator's controls */
     static syncDisplays() {
-        for (const outputId of this.configs.keys()) {
-            this.windowsOf(outputId).forEach((a) => this.keepInPlace(a))
+        for (const [outputId, config] of this.configs) {
+            const span = config.layout === "span" && this.hasWindows(outputId) ? spanAgain(config, this.environment()) : null
+            if (span) this.apply(outputId, span)
+            else this.windowsOf(outputId).forEach((a) => this.keepInPlace(a))
             this.updateRenderRate(outputId)
             this.windowsChanged(outputId)
         }
@@ -376,8 +384,9 @@ export class ProjectionWindows {
 
     // on the display it is using, which may not be the chosen one; closes when that display is gone
     private static keepInPlace(projector: ProjectorWindow) {
-        const { displayId } = projector.place
-        const place = displayId === null ? projector.place : this.placeOnDisplay(displayId)
+        const { displayId, bounds } = projector.place
+        const isPart = this.configs.get(outputIdOf(projector.targetId))?.layout === "span"
+        const place = displayId === null ? projector.place : this.placeOnDisplay(displayId, isPart ? bounds : undefined)
         if (place) this.move(projector, place)
         else this.close(projector)
     }
@@ -409,16 +418,16 @@ export class ProjectionWindows {
 
     // null: its display is not connected
     private static placeOf(config: ProjectionConfig, projector: ProjectorConfig, index: number): Place | null {
-        if (projector.screen) return this.placeOnDisplay(projector.screen.id)
+        if (projector.screen) return this.placeOnDisplay(projector.screen.id, projector.area)
         if (!this.environment().windowed) return null
 
         const { workArea, scaleFactor, displayFrequency } = screen.getPrimaryDisplay()
         return { displayId: null, bounds: windowedBounds(index, config.projectors.length, projector.output, workArea, scaleFactor), frequency: displayFrequency }
     }
 
-    private static placeOnDisplay(displayId: string): Place | null {
+    private static placeOnDisplay(displayId: string, area?: Rect): Place | null {
         const display = this.environment().displays.find((a) => a.id === displayId)
-        return display ? { displayId, bounds: display.bounds, frequency: display.frequency } : null
+        return display ? { displayId, bounds: area || display.bounds, frequency: display.frequency } : null
     }
 
     private static windowsOf(outputId: string): ProjectorWindow[] {

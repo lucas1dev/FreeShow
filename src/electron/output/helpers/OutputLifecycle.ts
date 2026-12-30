@@ -22,6 +22,7 @@ import { OutputHelper } from "../OutputHelper"
 import { MediaLayers } from "./MediaLayers"
 import { setOutputAlwaysOnTop, useOutputPanel } from "./OutputAlwaysOnTop"
 import { OutputPresenter } from "./OutputPresenter"
+import { isSpan } from "./outputSpan"
 import { OutputVisibility } from "./OutputVisibility"
 import { ProjectionWindows } from "./ProjectionWindows"
 import { RenderGroups } from "./RenderGroups"
@@ -97,16 +98,18 @@ export class OutputLifecycle {
         })
     }
 
-    static async createOutput(output: Output) {
+    /** `isShownNext`: it goes to a screen right after this */
+    static async createOutput(output: Output, isShownNext = false) {
         await gpuStateSettled // the offscreen capture mode depends on the real GPU state
         const id: string = output.id || ""
         if (!id) return
 
         if (OutputHelper.getOutput(id)) {
             CaptureHelper.Lifecycle.stopCapture(id)
-            this.removeOutput(id, output)
+            this.removeOutput(id, output, isShownNext)
             return
         }
+        output = OutputVisibility.asShown(output)
 
         this.clearPendingCaptureStart(id)
 
@@ -124,10 +127,10 @@ export class OutputLifecycle {
         const groupSize = shareable && this.isOsrOutput(output) ? RenderGroups.renderSize(id) : null
         if (groupSize && (groupSize.width !== resolvedBounds.width || groupSize.height !== resolvedBounds.height)) resolvedBounds = { ...resolvedBounds, ...groupSize }
         const renderBounds = OutputHelper.Bounds.getRenderBounds(output, resolvedBounds)
-        const outputWindow = this.createOutputWindow({ ...renderBounds, alwaysOnTop: output.alwaysOnTop !== false, backgroundColor: output.transparent ? "#00000000" : "#000000" }, id, output.name, output)
+        const outputWindow = this.createOutputWindow({ ...renderBounds, alwaysOnTop: output.alwaysOnTop !== false, backgroundColor: output.transparent ? "#00000000" : "#000000" }, id, output.name, output, isShownNext)
         // const previewWindow = this.createPreviewWindow({ ...output.bounds, backgroundColor: "#000000" })
 
-        OutputHelper.setOutput(id, { window: outputWindow, osr: this.isOsrOutput(output), invisible: output.invisible, panoramic: !!output.projection?.enabled, boundsLocked: output.boundsLocked, screen: output.screen, intendedBounds: resolvedBounds, sendSize, transparent: output.transparent, webrtcData: output.webrtcData, rtmpData: output.rtmpData })
+        OutputHelper.setOutput(id, { window: outputWindow, osr: this.isOsrOutput(output), invisible: output.invisible, panoramic: !!output.projection?.enabled, span: isSpan(output), boundsLocked: output.boundsLocked, screen: output.screen, intendedBounds: resolvedBounds, sendSize, transparent: output.transparent, webrtcData: output.webrtcData, rtmpData: output.rtmpData })
         // OutputHelper.setOutput(id, { window: outputWindow, previewWindow: previewWindow })
         OutputHelper.Bounds.updateBounds({ id: output.id!, bounds: resolvedBounds })
         this.updateWindowConstraints(id)
@@ -258,7 +261,7 @@ export class OutputLifecycle {
         return window
     }*/
 
-    private static createOutputWindow(options: BrowserWindowConstructorOptions, id: string, name: string, extra: any) {
+    private static createOutputWindow(options: BrowserWindowConstructorOptions, id: string, name: string, extra: any, isShownNext: boolean) {
         options = { ...outputOptions, ...options }
 
         const osr = this.isOsrOutput(extra)
@@ -286,7 +289,8 @@ export class OutputLifecycle {
         }
 
         window.setSkipTaskbar(!!options.skipTaskbar)
-        if (isMac && !osr) window.minimize()
+        // the end of its animation hides the window, even if it was shown in the meantime
+        if (isMac && !osr && !isShownNext) window.minimize()
 
         window.once("show", () => {
             if (options.alwaysOnTop) setOutputAlwaysOnTop(window, true)
@@ -1564,7 +1568,7 @@ export class OutputLifecycle {
         return 1000 / Math.max(1, this.rendererTargetFps(id) || this.OSR_RENDER_FPS)
     }
 
-    static async removeOutput(id: string, reopen: Output | null = null) {
+    static async removeOutput(id: string, reopen: Output | null = null, isShownNext = false) {
         this.clearPendingCaptureStart(id)
 
         // followers move at once; the remaining class shrinks to its new largest size
@@ -1594,13 +1598,13 @@ export class OutputLifecycle {
 
         if (output.window.isDestroyed()) {
             OutputHelper.deleteOutput(id)
-            if (reopen) OutputLifecycle.createOutput(reopen)
+            if (reopen) OutputLifecycle.createOutput(reopen, isShownNext)
             return
         }
 
         output.window.once("closed", () => {
             OutputHelper.deleteOutput(id)
-            if (reopen) OutputLifecycle.createOutput(reopen)
+            if (reopen) OutputLifecycle.createOutput(reopen, isShownNext)
         })
 
         try {

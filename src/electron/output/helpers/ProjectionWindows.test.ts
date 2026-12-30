@@ -5,7 +5,7 @@ import { applyLayout, createProjection, setRegion, setScreen, type DisplayInfo, 
 // The rules of projectors that are on, with fake windows and displays. The real ones are in config/testing/outputs/projection*.test.ts
 
 // stack: the open windows, the one in front last
-const h = vi.hoisted(() => ({ displays: [] as any[], operator: 1, sent: [] as { channel: string; data: any }[], outputs: {} as { [id: string]: any }, stack: [] as any[], toPages: [] as [any, { channel: string; data: any }][], toOutputs: [] as [string, { channel: string; data: any }][], alone: new Map<string, boolean>(), mainPage: {} as { [event: string]: (...args: any[]) => void }, createOutput: vi.fn() }))
+const h = vi.hoisted(() => ({ displays: [] as any[], operator: 1, sent: [] as { channel: string; data: any }[], outputs: {} as { [id: string]: any }, stack: [] as any[], toPages: [] as [any, { channel: string; data: any }][], toOutputs: [] as [string, { channel: string; data: any }][], alone: new Map<string, boolean>(), mainPage: {} as { [event: string]: (...args: any[]) => void }, createOutput: vi.fn(), boundsChanged: vi.fn() }))
 
 vi.mock("electron", () => {
     class BrowserWindow {
@@ -47,7 +47,7 @@ vi.mock("../..", () => {
 vi.mock("../../capture/CaptureHelper", () => ({ CaptureHelper: { MAX_CONFIGURABLE_FPS: 60, updateRenderRate: () => {} } }))
 vi.mock("../../blackmagic/bmdTalk", () => ({ initializeSender: () => {} }))
 vi.mock("../../utils/windowOptions", () => ({ outputOptions: {} }))
-vi.mock("../OutputHelper", () => ({ OutputHelper: { getOutput: (id: string) => h.outputs[id], setOutput: () => {}, Bounds: { updateBounds: () => {} }, Lifecycle: { requestRepaint: () => {}, createOutput: h.createOutput }, Send: { sendToWindow: (id: string, message: any) => h.toOutputs.push([id, message]) } } }))
+vi.mock("../OutputHelper", () => ({ OutputHelper: { getOutput: (id: string) => h.outputs[id], setOutput: () => {}, Bounds: { updateBounds: () => {} }, Lifecycle: { requestRepaint: () => {}, createOutput: h.createOutput, boundsChanged: h.boundsChanged }, Send: { sendToWindow: (id: string, message: any) => h.toOutputs.push([id, message]) } } }))
 vi.mock("./OutputAlwaysOnTop", () => ({ setOutputAlwaysOnTop: () => {}, useOutputPanel: () => false }))
 vi.mock("./OutputBounds", () => ({ OutputBounds: { disableWindowMoveListener: () => {}, updateBounds: () => {} } }))
 vi.mock("./OutputPresenter", () => ({ OutputPresenter: { connect: () => {}, disconnect: () => {}, resetWorker: () => {} } }))
@@ -606,5 +606,99 @@ describe("número do último ajuste recebido", () => {
     it("a pergunta também leva o seu", () => {
         OutputVisibility.tryProjection({ id: "pano", config: setScreen(config, "p2", display(4)), revision: 11 })
         expect(lastState()).toMatchObject({ displays: { p1: "2", p2: "4" }, revision: 11 })
+    })
+})
+
+describe("saída comum sobre várias telas (macOS)", () => {
+    // displays 2 and 3 are at 4000 and 6000; the operator is on 1
+    const wide = { id: "wide", enabled: true, name: "Wide", bounds: { x: 4000, y: 0, width: 3920, height: 1080 } } as any
+    const single = { ...wide, bounds: { x: 4000, y: 0, width: 1920, height: 1080 } }
+    const window = (id: string) => ProjectionWindows.getWindow(`wide#${id}`)
+    const toggle = async (output: any, state: boolean) => {
+        const done = OutputVisibility.toggleOutputs({ outputs: [output], state, force: true })
+        await vi.advanceTimersByTimeAsync(200)
+        await done
+    }
+    const change = async (output: any) => {
+        const done = OutputVisibility.boundsChanged(output)
+        await vi.advanceTimersByTimeAsync(200)
+        await done
+    }
+
+    beforeEach(() => {
+        h.createOutput.mockReset()
+        h.boundsChanged.mockReset()
+        // as OutputLifecycle: closes the window, and makes it again as asked
+        h.createOutput.mockImplementation(async (output: any) => {
+            if (h.outputs[output.id]) OutputVisibility.updateProjection(output.id, output)
+            h.outputs[output.id]?.window.destroy()
+            h.outputs[output.id] = { window: new BrowserWindow(output.bounds), invisible: output.invisible, span: output.projection?.layout === "span" }
+        })
+        ProjectionWindows.hide("wide")
+    })
+
+    it("cada tela ganha uma janela com a sua parte, e desligar fecha todas", async () => {
+        await toggle(wide, true)
+        expect(h.createOutput.mock.calls.map(([a]) => [a.id, a.invisible])).toEqual([["wide", true]])
+        expect([window("p1"), window("p2")].map((a) => a?.getBounds())).toMatchObject([
+            { x: 4000, y: 0, width: 1920, height: 1080 },
+            { x: 6000, y: 0, width: 1920, height: 1080 }
+        ])
+        expect(lastState()).toMatchObject({ id: "wide", active: true })
+
+        await toggle(wide, false)
+        expect([window("p1"), window("p2")]).toEqual([null, null])
+        expect(lastState()).toMatchObject({ id: "wide", active: false })
+    })
+
+    it("em uma tela só é uma janela comum", async () => {
+        await toggle(single, true)
+        expect(h.createOutput.mock.calls[0][0].invisible).toBe(undefined)
+        expect(window("p1")).toBe(null)
+    })
+
+    it("ligada, segue a posição nova: outra parte, mais telas ou uma só", async () => {
+        await toggle(wide, true)
+        await change({ ...wide, bounds: { x: 4100, y: 100, width: 3820, height: 900 } })
+        expect(window("p1")?.getBounds()).toEqual({ x: 4100, y: 100, width: 1820, height: 900 })
+        expect(h.createOutput).toHaveBeenCalledTimes(1)
+
+        await change({ ...wide, bounds: { x: 6000, y: 0, width: 3920, height: 1080 } })
+        expect([window("p1"), window("p2")].map((a) => a?.getBounds().x)).toEqual([6000, 8000])
+
+        h.outputs.wide.window.isVisible = () => false
+        await change(single)
+        expect([window("p1"), window("p2")]).toEqual([null, null])
+        expect(h.createOutput).toHaveBeenCalledTimes(2)
+        expect(lastState()).toMatchObject({ id: "wide", active: true })
+        expect(h.outputs.wide.window.isVisible()).toBe(true)
+    })
+
+    it("desligada, uma posição nova não liga nada", async () => {
+        await toggle(single, true)
+        await toggle(single, false)
+        await change(wide)
+        expect(h.outputs.wide.span).toBe(true)
+        expect(window("p1")).toBe(null)
+    })
+
+    it("mudanças seguidas acabam na última", async () => {
+        await toggle(single, true)
+        const all = [wide, single, wide].map((a) => OutputVisibility.boundsChanged(a))
+        await vi.advanceTimersByTimeAsync(1000)
+        await Promise.all(all)
+        expect(h.outputs.wide.span).toBe(true)
+        expect(window("p2")?.getBounds().x).toBe(6000)
+    })
+
+    it("uma tela que sai e volta não apaga a outra, e ganha a sua janela de novo", async () => {
+        await toggle(wide, true)
+        connect(1, 2, 4)
+        ProjectionWindows.syncDisplays()
+        expect([window("p1")?.getBounds().x, window("p2")]).toEqual([4000, null])
+
+        connect(1, 2, 3, 4)
+        ProjectionWindows.syncDisplays()
+        expect([window("p1")?.getBounds().x, window("p2")?.getBounds().x]).toEqual([4000, 6000])
     })
 })

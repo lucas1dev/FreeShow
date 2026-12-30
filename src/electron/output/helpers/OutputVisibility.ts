@@ -4,25 +4,34 @@ import { isMac, mainWindow, toApp } from "../.."
 import { MAIN, OUTPUT } from "../../../types/Channels"
 import type { Output, OutputState } from "../../../types/Output"
 import type { ProjectionConfig } from "../../../types/Projection"
+import { wait } from "../../utils/helpers"
 import { OutputHelper } from "../OutputHelper"
 import { setOutputAlwaysOnTop } from "./OutputAlwaysOnTop"
 import { OutputBounds } from "./OutputBounds"
+import { isSpan, spanDisplays } from "./outputSpan"
 import { ProjectionWindows } from "./ProjectionWindows"
 
 export class OutputVisibility {
     // of the last settings the interface sent for each panoramic output
     private static revisions = new Map<string, number>()
+    // outputs whose window is being made again, because they now cover more or fewer displays
+    private static changing = new Map<string, Promise<void>>()
 
     static async toggleOutputs(data: { outputs: (Output & { id: string })[]; state: boolean; force?: boolean; autoStartup?: boolean; autoPosition?: boolean }) {
         const newStates: OutputState[] = []
 
-        // list order decides stacking; offscreen outputs are created first (awaited) so displayed ones can join their render
-        const rendersOffscreen = (o: Output) => !!(o.ndi || o.omt || o.webrtc || o.rtmp || o.blackmagic || o.invisible)
-        for (const output of data.outputs.filter((o) => !this.hasWindow(o.id)).filter(rendersOffscreen)) {
-            await OutputHelper.Lifecycle.createOutput(output)
-        }
+        for (const { id } of data.outputs) if (this.changing.has(id)) await this.changing.get(id)
 
-        data.outputs.forEach((output) => {
+        // list order decides stacking; offscreen outputs are created first (awaited) so displayed ones can join their render
+        const outputs = data.outputs.map((a) => this.asShown(a))
+        const rendersOffscreen = (o: Output) => !!(o.ndi || o.omt || o.webrtc || o.rtmp || o.blackmagic || o.invisible)
+        const missing = outputs.filter((o) => !this.hasWindow(o.id))
+        for (const output of [...missing.filter(rendersOffscreen), ...missing.filter((o) => !rendersOffscreen(o))]) {
+            await OutputHelper.Lifecycle.createOutput(output, data.state)
+        }
+        for (const output of outputs) if (!this.isFit(output)) await this.inTurn(output.id, () => this.fitWindow(output, data.state))
+
+        outputs.forEach((output) => {
             const autoPosition = output.boundsLocked ? false : data.autoPosition
             const newState = OutputVisibility.toggleOutput(output, data.state, data.autoStartup, autoPosition, data.force)
             newStates.push(this.stateOf(output.id, newState))
@@ -30,6 +39,58 @@ export class OutputVisibility {
         if (data.state) ProjectionWindows.raise()
 
         toApp(OUTPUT, { channel: "OUTPUT_STATE", data: newStates })
+    }
+
+    /**
+     * macOS draws a window on one display only. There, an ordinary output over several displays is drawn once, in a hidden window,
+     * and each display gets a window with its part, like the projectors of a panoramic output
+     */
+    static asShown<T extends Output>(output: T): T {
+        if (!isMac || output.invisible || !output.bounds) return output
+        const projection = spanDisplays(output.bounds, ProjectionWindows.environment())
+        return projection ? { ...output, invisible: true, projection } : output
+    }
+
+    /** a new position or size, which can also be on more or fewer displays than before */
+    static async boundsChanged(data: { id: string; bounds: Rectangle } & Partial<Output>) {
+        // without its settings, only a panoramic output sends them (keepCanvasSize)
+        const isWhole = "enabled" in data
+        const output = isWhole ? this.asShown(data as Output & { id: string }) : data
+        const spans = isSpan(output) || !!OutputHelper.getOutput(data.id)?.span
+        if (!isWhole || (!spans && !this.changing.has(data.id))) return OutputHelper.Lifecycle.boundsChanged(data)
+
+        await this.inTurn(data.id, async () => {
+            const current = OutputHelper.getOutput(data.id)
+            if (!current) return
+            const wasOn = current.span ? ProjectionWindows.hasWindows(data.id) : this.hasWindow(data.id) && current.window.isVisible()
+
+            await this.fitWindow(output as Output & { id: string }, wasOn)
+            OutputHelper.Lifecycle.boundsChanged(output)
+            if (!wasOn) return
+
+            const active = this.toggleOutput(output as Output & { id: string }, true, false, false, true)
+            toApp(OUTPUT, { channel: "OUTPUT_STATE", data: [this.stateOf(data.id, active)] })
+        })
+    }
+
+    private static inTurn(id: string, change: () => Promise<void>): Promise<void> {
+        const before = this.changing.get(id)
+        const done = (before ? before.then(change) : change()).catch(console.error).then(() => {
+            if (this.changing.get(id) === done) this.changing.delete(id)
+        })
+        this.changing.set(id, done)
+        return done
+    }
+
+    private static isFit(output: Output & { id: string }): boolean {
+        return this.hasWindow(output.id) && !!OutputHelper.getOutput(output.id).span === isSpan(output)
+    }
+
+    // whether a window is hidden or shown on a display is fixed when it is made
+    private static async fitWindow(output: Output & { id: string }, isShownNext: boolean) {
+        if (this.isFit(output)) return
+        await OutputHelper.Lifecycle.createOutput(output, isShownNext)
+        for (const end = Date.now() + 3000; !this.isFit(output) && Date.now() < end;) await wait(20)
     }
 
     /** the system can close it while the output stays registered, as when quitting is cancelled */
@@ -42,7 +103,7 @@ export class OutputVisibility {
         if (!output?.id) return false
 
         if (!this.hasWindow(output.id)) {
-            OutputHelper.Lifecycle.createOutput(output)
+            OutputHelper.Lifecycle.createOutput(output, state)
             if (!this.hasWindow(output.id)) return false
         }
         const window: BrowserWindow = OutputHelper.getOutput(output.id).window

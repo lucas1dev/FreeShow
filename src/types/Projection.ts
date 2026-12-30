@@ -14,6 +14,7 @@ export interface ProjectorConfig {
     name: string
     screen: { id: string; label: string; width: number; height: number } | null // width and height in physical px
     output: Size
+    area?: Rect // points; the part of the display it uses, if not all of it (only in a "span")
     region: Rect // virtual canvas px; may go past the edge, and the excess stays black
     corners: Corners
     mesh: ProjectionMesh | null
@@ -24,7 +25,7 @@ export interface ProjectionConfig {
     enabled: boolean
     canvas: Size
     arrangement: "row" | "column"
-    layout: "auto" | "manual" // manual: start and size per projector
+    layout: "auto" | "manual" | "span" // manual: start and size per projector; span: an ordinary output over several displays, never saved
     overlap: number // px, auto layout only
     seams: Seam[] // seams[i]: between projectors[i] and projectors[i + 1]
     curve: BlendCurve
@@ -218,6 +219,7 @@ export function validateProjection(config: ProjectionConfig, displays: DisplayIn
             }
         }
 
+        if (config.layout === "span") return // the displays are side by side, in any arrangement
         if (i > 0 && !overlapsInOrder(config, i - 1, i)) add("no_overlap")
         if (config.projectors.slice(0, Math.max(0, i - 1)).some((_, other) => crosses(config, other, i))) add("triple_overlap")
     })
@@ -280,7 +282,7 @@ function copy(config: ProjectionConfig): ProjectionConfig {
     return JSON.parse(JSON.stringify(config))
 }
 
-function createProjector(index: number, output: Size): ProjectorConfig {
+export function createProjector(index: number, output: Size): ProjectorConfig {
     return {
         id: `p${index + 1}`,
         name: `P${index + 1}`,

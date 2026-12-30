@@ -33,7 +33,7 @@ export class OutputHelper {
                 OutputHelper.getKeys().forEach((id) => OutputHelper.Lifecycle.updateWindowConstraints(id))
             },
 
-            UPDATE_BOUNDS: (data: { id: string; bounds: Rectangle }) => OutputHelper.Lifecycle.boundsChanged(data),
+            UPDATE_BOUNDS: (data: { id: string; bounds: Rectangle }) => OutputHelper.Visibility.boundsChanged(data),
             SET_VALUE: (data: { id: string; key: string; value: boolean | { key: string; value: boolean }; revision?: number }) => OutputHelper.Values.updateValue(data),
             TO_FRONT: (data: string) => OutputHelper.Bounds.moveToFront(data),
 

@@ -36,6 +36,9 @@ vi.mock("electron", () => {
         private destroyed = false
         isDestroyed = () => this.destroyed
         destroy = () => void (this.destroyed = true)
+        minimized = false
+        minimize = () => void (this.minimized = true)
+        isVisible = () => false
         setSkipTaskbar() {}
         setResizable() {}
         setMovable() {}
@@ -69,7 +72,7 @@ vi.mock("../OutputHelper", () => ({ OutputHelper: h.helper }))
 vi.mock("./MediaLayers", () => ({ MediaLayers: { removeOutput: () => {} } }))
 vi.mock("./OutputAlwaysOnTop", () => ({ setOutputAlwaysOnTop: () => {}, useOutputPanel: () => false }))
 vi.mock("./OutputPresenter", () => ({ OutputPresenter: { isPresenting: () => h.isOn, stop: () => {} } }))
-vi.mock("./OutputVisibility", () => ({ OutputVisibility: { updateProjection: () => {} } }))
+vi.mock("./OutputVisibility", () => ({ OutputVisibility: { asShown: (output: any) => output, resolveOutputBounds: (output: any) => output.bounds, updateProjection: () => {} } }))
 vi.mock("./ProjectionWindows", () => ({ ProjectionWindows: { isActive: () => h.isOn, targets: (id: string) => [`${id}#p1`, `${id}#p2`], refreshRate: () => 60 } }))
 
 import { OutputBounds } from "./OutputBounds"
@@ -169,4 +172,16 @@ it("uma página que o sistema fechou já está no lugar quando createOutput term
     await OutputLifecycle.createOutput(pano)
     expect(h.outputs.pano.window).not.toBe(window)
     expect(h.outputs.pano.window.isDestroyed()).toBe(false)
+})
+
+// on macOS the end of the animation hides the window, also when it was shown in the meantime
+it("uma janela que aparece logo depois de criada não nasce minimizada, também quando substitui outra", async () => {
+    const plain = { ...pano, id: "shown", invisible: false, projection: undefined } as Output & { id: string }
+    await create(plain)
+    expect(h.outputs.shown.window.minimized).toBe(true)
+
+    h.outputs.shown.window.destroy()
+    await OutputLifecycle.createOutput(plain, true)
+    expect(h.outputs.shown.window.isDestroyed()).toBe(false)
+    expect(h.outputs.shown.window.minimized).toBe(false)
 })
