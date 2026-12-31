@@ -57,8 +57,7 @@ test("stopping leaves the background on every screen, and only the other button 
     test.setTimeout(120_000)
     const { app, main, present, turnOff, twice, shows, showContent, showBackground, windowsWhenOff } = await start()
 
-    await test.step("off, there is nothing to turn off", async () => {
-        await expect(turnOff).toBeDisabled()
+    await test.step("off, with something to present", async () => {
         await app.rest("play_media", { path: picture })
         await present.click()
         await showContent()
@@ -121,13 +120,39 @@ test("stopping leaves the background on every screen, and only the other button 
             await turnOff.click()
             await waitFor("the projector windows to close", 5_000, async () => (await windowCount()) === windowsWhenOff)
             expect(await middleOfPrimary(app)).toBe("hidden")
-            await expect(turnOff).toBeDisabled()
 
             await expect(present).toHaveClass(/\boff\b/)
             await present.click()
             await showContent()
         }
     })
+})
+
+test("the projection turns on with only the background, before anything is presented", async () => {
+    test.setTimeout(120_000)
+    const { app, main, present, turnOff: power, twice, showContent, showBackground, windowsWhenOff } = await start()
+    await app.rest("play_media", { path: picture })
+    await main.waitForTimeout(1500) // the pages have the picture, although nothing is on a screen
+
+    for (const round of ["first", "after it was presented and turned off"]) {
+        await test.step(round, async () => {
+            await expect(power).toBeEnabled()
+            await expect(power).toHaveAttribute("data-title", "Turn on projection (background only)")
+            const seen = firstPictures(app)
+            await power.click()
+            await showBackground()
+            expect(await seen, "the picture before the background").toEqual([])
+            await expect(present).toHaveClass(/\boff\b/)
+            await expect(power).toHaveAttribute("data-title", "Turn off projection")
+            await previewsShowPicture(main)
+
+            await present.click()
+            await showContent()
+            await twice(power)
+            await waitFor("the projector windows to close", 5_000, async () => (await windowCount()) === windowsWhenOff)
+            await main.waitForTimeout(1000) // the button rests after the second click
+        })
+    }
 })
 
 test("an output that is deleted while it is on leaves the screen", async () => {
@@ -167,6 +192,30 @@ async function previewsShowPicture(main: Page) {
             return color.every((value) => value > 215)
         })
     }
+}
+
+/** for 3 s, what is on a screen and is white in the middle, as the picture is: "window at x, after ms" */
+function firstPictures(app: App): Promise<string[]> {
+    return app.app.evaluate(async ({ BrowserWindow }) => {
+        const seen: string[] = []
+        for (const start = Date.now(); Date.now() - start < 3000; await new Promise((resolve) => setTimeout(resolve, 5))) {
+            const windows = BrowserWindow.getAllWindows().filter((window) => window.isVisible() && (window.getTitle() === "Primary" || window.isAlwaysOnTop()))
+            for (const window of windows) {
+                const at = Date.now() - start
+                const image = await window.webContents.capturePage().catch(() => null)
+                if (!image || image.isEmpty()) continue
+                const scaleFactor = Math.max(...image.getScaleFactors())
+                const { width, height } = image.getSize(scaleFactor)
+                const pixels = image.toBitmap({ scaleFactor })
+                // the middle of the canvas is at the inner side of each projector
+                for (const x of [0.25, 0.5, 0.75]) {
+                    const i = Math.floor(height / 2) * (pixels.length / height) + Math.floor(width * x) * 4
+                    if (Math.min(pixels[i], pixels[i + 1], pixels[i + 2]) > 60) seen.push(`${window.getTitle()} at ${window.getBounds().x}, after ${at} ms: ${[pixels[i + 2], pixels[i + 1], pixels[i]]}`)
+                }
+            }
+        }
+        return seen
+    })
 }
 
 /** the color in the middle of the ordinary output; null: no window */

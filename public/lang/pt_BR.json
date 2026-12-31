@@ -299,6 +299,7 @@
         "_title_settings": "Configurações",
         "_title_display": "Apresentar",
         "_title_display_stop": "Parar apresentação",
+        "_title_display_on": "Ativar projeção (só o fundo)",
         "_title_display_off": "Desativar projeção",
         "again_confirm": "Clique novamente para confirmar"
     },

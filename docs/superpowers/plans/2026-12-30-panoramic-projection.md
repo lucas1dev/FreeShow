@@ -392,6 +392,8 @@ Limites conhecidos da saída larga no macOS: em telas Retina a imagem fica um po
 
 Pedido novo: "Parar apresentação" deixa só o fundo do estilo nas telas, com o conteúdo no preview. "Desativar projeção" mostra o desktop. Ver `presentation.ts` e `OutputStandby.svelte`.
 
+Melhoria depois do CP3.1: com tudo desligado, o mesmo botão vira "Ativar projeção" e liga as telas só com o fundo (`turnOnOutputs`). As janelas abrem meio segundo depois do clique: antes disso, as páginas escondidas desenham o fundo, para o conteúdo não aparecer por um instante.
+
 ## CP2: emenda invisível
 
 ### Task 6: Matemática e shader da mesclagem

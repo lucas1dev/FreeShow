@@ -9,7 +9,7 @@ import { runAction } from "../components/actions/actions"
 import { getDynamicValue } from "../components/edit/scripts/itemHelpers"
 import { clone } from "../components/helpers/array"
 import { isDisplayOutput } from "../components/helpers/output"
-import { displayAdded } from "../components/helpers/presentation"
+import { displayAdded, resetWhenOff } from "../components/helpers/presentation"
 import { projectionReverted, withLatestConfig } from "../components/helpers/projection"
 import { receiveMainGlobal } from "../IPC/main"
 import {
@@ -129,6 +129,7 @@ const receiveOUTPUTasMAIN: any = {
             // the on/off button follows them (keepDisplayButton)
             return a.filter((state) => get(outputs)[state.id]?.enabled && isDisplayOutput(get(outputs)[state.id]))
         })
+        resetWhenOff()
     },
     ACTION_MAIN: (a: { id: string }) => runAction(get(actions)[a.id], { source: "remote" }),
     MOVE: (data) => {

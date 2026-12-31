@@ -1,6 +1,7 @@
 <script lang="ts">
     import { fade } from "svelte/transition"
     import { outputs, standbyOutputs } from "../../stores"
+    import { STANDBY_FADE } from "../helpers/presentation"
     import Output from "./Output.svelte"
 
     // Over everything else in the page of an output while the presentation is stopped: only the background of its style, never the desktop.
@@ -11,7 +12,7 @@
 </script>
 
 {#if $standbyOutputs[outputId]}
-    <div class="standby" transition:fade={{ duration: 400 }}>
+    <div class="standby" transition:fade={{ duration: STANDBY_FADE }}>
         {#if !$outputs[outputId]?.stageOutput}
             <Output {outputId} {style} outOverride={{}} mirror />
         {/if}

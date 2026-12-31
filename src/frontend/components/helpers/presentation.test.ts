@@ -1,5 +1,5 @@
 import { get } from "svelte/store"
-import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 
 const h = vi.hoisted(() => ({ toggled: [] as any[] }))
 
@@ -10,7 +10,7 @@ vi.mock("../../stores", async () => {
 vi.mock("./output", () => ({ isDisplayOutput: (a: any) => !a.invisible || !!a.projection?.enabled, toggleOutputs: (...args: any[]) => h.toggled.push(args) }))
 
 import { outputDisplay, outputs, outputState, presentationStopped, standbyOutputs } from "../../stores"
-import { displayAdded, forceOutputs, keepStandby, togglePresenting, toggleWindows, turnOffOutputs } from "./presentation"
+import { displayAdded, forceOutputs, keepStandby, resetWhenOff, togglePresenting, toggleWindows, turnOffOutputs, turnOnOutputs } from "./presentation"
 
 beforeAll(() => keepStandby())
 beforeEach(() => {
@@ -117,5 +117,58 @@ describe("apresentar, parar e desativar", () => {
         displayAdded()
         expect(h.toggled).toEqual([[["screen"], { state: true, resume: true }]])
         expect(get(presentationStopped)).toBe(true)
+    })
+})
+
+describe("ativar a projeção sem apresentar", () => {
+    beforeEach(() => vi.useFakeTimers())
+    afterEach(() => vi.useRealTimers())
+
+    it("as telas só ligam depois que o fundo já cobriu o conteúdo", () => {
+        turnOnOutputs({ force: true })
+        expect(get(standbyOutputs)).toEqual({ screen: true, pano: true })
+        vi.advanceTimersByTime(400) // the background is still fading in
+        expect(h.toggled).toEqual([])
+
+        vi.runAllTimers()
+        expect(h.toggled).toEqual([[null, { force: true, state: true }]])
+
+        outputDisplay.set(true)
+        resetWhenOff()
+        expect(get(standbyOutputs)).toEqual({ screen: true, pano: true })
+
+        togglePresenting()
+        expect(get(standbyOutputs)).toEqual({})
+    })
+
+    it("apresentar logo em seguida vale: o conteúdo aparece e nada liga de novo", () => {
+        turnOnOutputs()
+        togglePresenting()
+        vi.runAllTimers()
+        expect(get(standbyOutputs)).toEqual({})
+        expect(h.toggled).toEqual([[null, {}]])
+    })
+
+    it("se nenhuma tela ligou, a próxima vez que apresentar mostra o conteúdo", () => {
+        turnOnOutputs()
+        vi.runAllTimers()
+        resetWhenOff()
+        expect(get(presentationStopped)).toBe(false)
+        expect(get(standbyOutputs)).toEqual({})
+    })
+
+    it("ações, MIDI e API também apresentam enquanto ela está ligando", () => {
+        turnOnOutputs()
+        toggleWindows(true)
+        vi.runAllTimers()
+        expect(get(standbyOutputs)).toEqual({})
+        expect(h.toggled).toEqual([[null, { state: true }]])
+    })
+
+    it("desligar enquanto ela está ligando deixa tudo desligado", () => {
+        turnOnOutputs()
+        toggleWindows(false)
+        vi.runAllTimers()
+        expect(h.toggled).toEqual([[null, { state: false }]])
     })
 })

@@ -118,13 +118,14 @@ Uso o nome **Local** na interface porque **Perfis** já existe no FreeShow com o
 | 10 Calibração por local | Salvar, duplicar e reconhecer pelas telas conectadas |
 | 11 Desconectado | Diz o que caiu, o que conferir, e reconecta sozinho |
 
-Barra do topo, para todas as saídas (pedido depois do CP3, ainda não está no protótipo):
+Barra do topo, para todas as saídas (pedido depois do CP3):
 
 | Botão | O que as telas mostram |
 |---|---|
-| Apresentar | O conteúdo |
+| Ativar projeção | Só o fundo do estilo da saída, sem precisar apresentar antes |
+| Apresentar | O conteúdo. Também liga as telas, se estiverem desligadas |
 | Parar apresentação | Só o fundo do estilo da saída. O conteúdo continua no preview |
-| Desativar projeção | O desktop |
+| Desativar projeção | O desktop. É o mesmo botão de "Ativar projeção" |
 
 Se a mesma saída também envia NDI ou transmissão, o fundo vai junto enquanto a apresentação está parada.
 

@@ -5,11 +5,28 @@ import { get } from "svelte/store"
 import { outputDisplay, outputs, outputState, presentationStopped, standbyOutputs } from "../../stores"
 import { isDisplayOutput, toggleOutputs } from "./output"
 
+/** how long the background takes to cover the content, in ms */
+export const STANDBY_FADE = 400
+
+let turningOn: ReturnType<typeof setTimeout> | undefined
+
 /** the "Present" button: turns the outputs on when all are off, and then goes between the content and only the background */
 export function togglePresenting(options: { force?: boolean } = {}) {
-    if (!get(outputDisplay)) toggleOutputs(null, options)
-    else if (!get(presentationStopped)) presentationStopped.set(true)
+    if (!get(outputDisplay)) {
+        resetWhenOff()
+        toggleOutputs(null, options)
+    } else if (!get(presentationStopped)) presentationStopped.set(true)
     else present()
+}
+
+/** Only the background, without presenting first. The hidden pages draw it before the windows open, or the content would show for an instant */
+export function turnOnOutputs(options: { force?: boolean } = {}) {
+    presentationStopped.set(true)
+    clearTimeout(turningOn)
+    turningOn = setTimeout(() => {
+        // something else can have turned them on or off in the meantime
+        if (get(presentationStopped)) toggleOutputs(null, { ...options, state: true })
+    }, STANDBY_FADE + 100)
 }
 
 function present() {
@@ -20,8 +37,9 @@ function present() {
 
 /** for actions, MIDI and the API, where on and off are about the windows. `value` undefined: the opposite */
 export function toggleWindows(value?: boolean) {
-    if (value !== false && get(outputDisplay) && get(presentationStopped)) present()
-    else toggleOutputs(null, { state: value })
+    if (value !== false && get(outputDisplay) && get(presentationStopped)) return present()
+    resetWhenOff()
+    toggleOutputs(null, { state: value })
 }
 
 export function forceOutputs() {
@@ -44,10 +62,12 @@ export function turnOffOutputs() {
 export function keepStandby() {
     outputs.subscribe(updateStandby)
     presentationStopped.subscribe(updateStandby)
-    // turned on again, whichever way it was turned off, it starts with the content
-    outputDisplay.subscribe((isOn) => {
-        if (!isOn) presentationStopped.set(false)
-    })
+    outputDisplay.subscribe(resetWhenOff)
+}
+
+/** Turned on again, it starts with the content, unless `turnOnOutputs` does it. Also after it could not turn any output on */
+export function resetWhenOff() {
+    if (!get(outputDisplay)) presentationStopped.set(false)
 }
 
 function updateStandby() {

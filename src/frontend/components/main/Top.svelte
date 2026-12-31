@@ -7,7 +7,7 @@
     import { settingsTabs } from "../../values/tabs"
     import Icon from "../helpers/Icon.svelte"
     import { isDisplayOutput } from "../helpers/output"
-    import { togglePresenting, turnOffOutputs } from "../helpers/presentation"
+    import { togglePresenting, turnOffOutputs, turnOnOutputs } from "../helpers/presentation"
     import T from "../helpers/T.svelte"
     import Button from "../inputs/Button.svelte"
     import TopButton from "../inputs/TopButton.svelte"
@@ -33,6 +33,12 @@
 
         if (!isPresenting) togglePresenting({ force: forceKey })
         else if (!forceKey || confirm === "stop") askTwice("stop", togglePresenting)
+    }
+
+    // on its own it shows only the background, and "Present" brings the content
+    function togglePower(e: any) {
+        if ($outputDisplay) askTwice("off", turnOffOutputs)
+        else turnOnOutputs({ force: e.ctrlKey || e.metaKey })
     }
 
     // what the audience sees changes at the second click
@@ -140,7 +146,7 @@
             {/if}
         </MaterialButton> -->
         <!-- always there, or the other buttons would move under the pointer -->
-        <Button id="output_off_button" title={translateText(`menu.${confirm === "off" ? "again_confirm" : "_title_display_off"}`, $dictionary)} on:click={() => askTwice("off", turnOffOutputs)} class="display" red={$outputDisplay && $presentationStopped} disabled={!$outputDisplay || disableClick}>
+        <Button id="output_off_button" title={translateText(`menu.${!$outputDisplay ? "_title_display_on" : confirm === "off" ? "again_confirm" : "_title_display_off"}`, $dictionary)} on:click={togglePower} class="display" red={$outputDisplay && $presentationStopped} disabled={noPhysicalOutputWindows}>
             <Icon id={confirm === "off" ? "close" : "power"} size={1.6} white />
 
             {#if $outputDisplay && confirm === "off"}
