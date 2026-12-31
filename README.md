@@ -47,7 +47,8 @@ A new "Panoramic" output type, set up in four steps:
 **What changed for every output**
 
 - "Stop presenting" now keeps the style's background on the screens, instead of showing the desktop. The preview keeps its content.
-- A new "Turn off projection" button closes the outputs and shows the desktop.
+- A new power button turns the projection on with only the style's background, before anything is presented. The same button turns it off and shows the desktop.
+- A video or a live input now appears over the background image of the style. In some outputs it was hidden behind the image, and only the preview showed it.
 - On macOS, an output wider than one display now appears on all the displays it covers.
 - Slides are centered in outputs wider than 1920 px.
 - Deleting an output that is on now closes its window.
@@ -102,7 +103,8 @@ Um novo tipo de saída, "Panorâmica", configurado em quatro etapas:
 **O que mudou em todas as saídas**
 
 - "Parar apresentação" agora mantém o fundo do estilo nas telas, em vez de mostrar o desktop. O preview continua com o conteúdo.
-- O novo botão "Desativar projeção" fecha as saídas e mostra o desktop.
+- Um novo botão liga a projeção só com o fundo do estilo, antes de apresentar qualquer coisa. O mesmo botão desliga a projeção e mostra o desktop.
+- Vídeos e entradas ao vivo agora aparecem por cima da imagem de fundo do estilo. Em algumas saídas, eles ficavam escondidos atrás da imagem, e só o preview os mostrava.
 - No macOS, uma saída mais larga que um monitor agora aparece em todos os monitores que ela cobre.
 - Os slides ficam centralizados em saídas com mais de 1920 px de largura.
 - Excluir uma saída ligada agora fecha a janela dela.
