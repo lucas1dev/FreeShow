@@ -3,7 +3,7 @@
 <script lang="ts">
     import { onDestroy } from "svelte"
     import { compositedOutputs } from "../drawer/live/streamLayer"
-    import { mediaFill, mediaLayered } from "./layers/mediaLayers"
+    import { drawnBehind, mediaFill, mediaLayered } from "./layers/mediaLayers"
     import { uid } from "uid"
     import type { OutData } from "../../../types/Output"
     import type { Styles } from "../../../types/Settings"
@@ -347,6 +347,9 @@
     // background image
     $: styleBackground = currentStyle?.clearStyleBackgroundOnText && (slide || background) ? "" : currentStyle?.backgroundImage || ""
     $: styleBackgroundData = { path: styleBackground, ...($media[styleBackground] || {}), loop: true }
+    $: styleBackgroundShown = !!styleBackground && actualSlide?.type !== "pdf"
+    $: somethingBehind = styleBackgroundShown || !!sceneMedia
+    $: if (!mirror && outputId && !!$drawnBehind[outputId] !== somethingBehind) drawnBehind.update((a) => ({ ...a, [outputId]: somethingBehind }))
     $: templateBackgroundData = { path: templateBackground, loop: true, ...($media[templateBackground] || {}) }
     $: backgroundData = templateBackground ? templateBackgroundData : background
 
@@ -407,7 +410,7 @@
 
 <Zoomed id={outputId} background={backgroundColor} checkered={(preview || mirror) && backgroundColor === "transparent"} backgroundDuration={layerSwitching || transitions.media?.type === "none" ? 0 : (transitions.media?.duration ?? 800)} align={alignPosition} center {style} {resolution} styleIdOverride={styleId} mirror={mirror && !outOverride} {drawZoom} {cropping} bind:ratio>
     <!-- always show style background (behind other backgrounds) -->
-    {#if styleBackground && actualSlide?.type !== "pdf"}
+    {#if styleBackgroundShown}
         <Background data={styleBackgroundData} {outputId} transition={transitions.media} {currentStyle} {slideFilter} {ratio} animationStyle={animationData.style?.background || ""} mirror />
     {/if}
 

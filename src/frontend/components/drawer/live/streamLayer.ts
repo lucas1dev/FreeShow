@@ -1,6 +1,7 @@
-import { writable } from "svelte/store"
+import { get, writable } from "svelte/store"
 import { OUTPUT } from "../../../../types/Channels"
 import { receive, send } from "../../../utils/request"
+import { drawnBehind } from "../../output/layers/mediaLayers"
 
 // Hands a full-screen stream to the capture worker to composite instead of the page drawing it.
 
@@ -132,7 +133,7 @@ export class StreamLayer {
     private check() {
         if (!this.canvas || !this.lastWidth) return
         this.checkedAt = Date.now()
-        const plain = outputLayers.get(this.outputId)?.size === 1 && drawnPlainly(this.canvas, this.lastWidth, this.lastHeight)
+        const plain = outputLayers.get(this.outputId)?.size === 1 && !get(drawnBehind)[this.outputId] && drawnPlainly(this.canvas, this.lastWidth, this.lastHeight)
         if (plain) {
             if (this.wanted && !this.releasing) return
             this.wanted = true

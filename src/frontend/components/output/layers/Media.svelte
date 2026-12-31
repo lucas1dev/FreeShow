@@ -4,6 +4,7 @@
     import { downloadOnlineMedia, getExtension, getMediaType } from "../../helpers/media"
     import Image from "../../media/Image.svelte"
     import Video from "../../media/Video.svelte"
+    import { drawnBehind } from "./mediaLayers"
     import MediaLayerSlot from "./MediaLayerSlot.svelte"
 
     export let outputId: string = ""
@@ -29,6 +30,8 @@
 
     let layered: boolean | null = null
     $: if (layered === null && type) layered = layerable && type === "video" && typeof path === "string" && !!path && !path.startsWith("http")
+    // also when that comes while the video plays
+    $: if (layered && $drawnBehind[outputId]) layered = false
 
     let currentSyncPath = ""
     $: if (typeof path === "string") {

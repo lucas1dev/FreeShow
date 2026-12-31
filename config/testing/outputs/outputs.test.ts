@@ -19,6 +19,8 @@ const near = (a: Rgb, b: Rgb, tolerance = 40) => a.every((v, i) => Math.abs(v - 
 const BLACK = [0, 0, 0]
 const RED = [255, 0, 0]
 const GREEN = [0, 200, 0]
+const BLUE = [0, 0, 255]
+const WHITE = [255, 255, 255]
 
 // ----- probe -----
 
@@ -74,6 +76,14 @@ function testVideo(width: number, height: number, fps: number) {
     if (fs.existsSync(file)) return file
     fs.mkdirSync(path.dirname(file), { recursive: true })
     execFileSync("ffmpeg", ["-v", "error", "-y", "-f", "lavfi", "-i", `testsrc2=s=${width}x${height}:r=${fps},hue=H=2*PI*t`, "-t", "20", "-c:v", "libx264", "-preset", "fast", "-pix_fmt", "yuv420p", file])
+    return file
+}
+
+function testColor(color: string, width: number, height: number, name: string, ...options: string[]) {
+    const file = path.join(OUT_DIR, "media", name)
+    if (fs.existsSync(file)) return file
+    fs.mkdirSync(path.dirname(file), { recursive: true })
+    execFileSync("ffmpeg", ["-v", "error", "-y", "-f", "lavfi", "-i", `color=${color}:s=${width}x${height}`, ...(options.length ? options : ["-frames:v", "1"]), file])
     return file
 }
 
@@ -199,6 +209,57 @@ test("outputs show the right content", async () => {
         const [ra, rb] = await Promise.all([probe!.rate(a, 5000), probe!.rate(b, 5000)])
         report("1080p60 video, two outputs (new frames a second, source 60)", { "output A": ra.unique, "output B": rb.unique })
         await app!.rest("clear_all")
+    })
+})
+
+// the page draws the image, and a video or a live input can be composited under the page
+test("a video and a live input go over the background image of the style", async () => {
+    test.skip(!hasFfmpeg(), "ffmpeg is needed to make the test media")
+    test.setTimeout(120_000)
+    const image = testColor("red", 1920, 1080, "red.png")
+    const video = testColor("white", 960, 1080, "white.mp4", "-t", "20", "-r", "30", "-pix_fmt", "yuv420p") // half as wide: the image stays at its sides
+    const seeds: OutputSeed[] = [{ id: "a", name: "Image", width: 1920, height: 1080, fps: 30, style: "image" }]
+    app = await App.launch(seeds, { image: { name: "Image", background: "#0000ff", backgroundImage: image }, plain: { name: "Plain", background: "#0000ff" } })
+    await connectOutputs(app, probe!, seeds)
+    const snap = async () => (await probe!.snapshot(app!.outputs.a))!
+    const SIDE = 4 // of the 4 x 4 cells
+    const MIDDLE = 5
+    const shows = (what: string, side: Rgb, middle: Rgb) =>
+        waitFor(
+            what,
+            15_000,
+            async () => {
+                const { cells } = await snap()
+                return near(cells[SIDE], side) && near(cells[MIDDLE], middle)
+            },
+            async () => (await snap()).cells
+        )
+
+    await shows("the image alone", RED, RED)
+
+    await test.step("a video", async () => {
+        await app!.rest("play_media", { path: video })
+        await shows("the video over the image", RED, WHITE)
+    })
+
+    await test.step("the image arrives while a video plays", async () => {
+        await app!.rest("change_output_style", { outputId: "a", styleId: "plain" })
+        await app!.rest("clear_all")
+        await shows("the color alone", BLUE, BLUE)
+        await app!.rest("play_media", { path: video })
+        await waitFor("the video", 15_000, async () => near((await snap()).cells[MIDDLE], WHITE))
+        await app!.rest("change_output_style", { outputId: "a", styleId: "image" })
+        await shows("the video over the new image", RED, WHITE)
+        await app!.rest("clear_all")
+        await shows("the image alone again", RED, RED)
+    })
+
+    await test.step("a live input", async () => {
+        const source = await probe!.request<string>("send", { name: "FreeShow Test Input", color: GREEN, width: 1280, height: 720, fps: 30 })
+        await app!.rest("show_live_source", { id: source, type: "omt", outputId: "a" })
+        await shows("the input over the image", GREEN, GREEN)
+        const settle = Date.now() + 2000 // it could be composited only after a moment
+        while (Date.now() < settle) expect(near((await snap()).mean, GREEN)).toBe(true)
     })
 })
 

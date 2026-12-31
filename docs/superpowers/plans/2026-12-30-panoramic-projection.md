@@ -394,6 +394,8 @@ Pedido novo: "Parar apresentação" deixa só o fundo do estilo nas telas, com o
 
 Melhoria depois do CP3.1: com tudo desligado, o mesmo botão vira "Ativar projeção" e liga as telas só com o fundo (`turnOnOutputs`). As janelas abrem meio segundo depois do clique: antes disso, as páginas escondidas desenham o fundo, para o conteúdo não aparecer por um instante.
 
+Correção depois do teste do CP3.2: com uma **imagem** de fundo no estilo, um vídeo apresentado ficava escondido atrás dela, e só o preview o mostrava. O defeito já vinha do FreeShow: o vídeo (ou a entrada ao vivo) é composto por baixo da página, e a imagem é desenhada na página. Agora, quando a página desenha algo atrás do fundo, ela desenha também o vídeo (`drawnBehind` em `mediaLayers.ts`). Em 3840 × 1080 a 60 qps não houve perda, medido no Mac de desenvolvimento; falta medir no Mac mini.
+
 ## CP2: emenda invisível
 
 ### Task 6: Matemática e shader da mesclagem

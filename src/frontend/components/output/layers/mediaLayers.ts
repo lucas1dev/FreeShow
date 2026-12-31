@@ -11,6 +11,8 @@ export const mediaLayersEnabled = writable(false)
 export const mediaLayered = writable<{ [outputId: string]: boolean }>({})
 /** the color the worker fills behind the video */
 export const mediaFill = writable<{ [outputId: string]: string }>({})
+/** outputs whose page draws something behind the background: it would cover whatever is composited under the page, so the page draws the background too */
+export const drawnBehind = writable<{ [outputId: string]: boolean }>({})
 
 // clock: playback start time (now minus currentTime); only outputs in step share a decode
 export type MediaSlot = { el: HTMLElement; outputId: string; path: string; mediaStyle: MediaStyle; startAt: number; clock: number | null; onTick: () => void }
