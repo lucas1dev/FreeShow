@@ -137,7 +137,8 @@ function freePort(): Promise<number> {
     return new Promise((resolve) => {
         const server = net.createServer().listen(0, () => {
             const { port } = server.address() as net.AddressInfo
-            server.close(() => resolve(port))
+            // the app also uses the one before it: only even ones, so two apps opened at the same moment never share any
+            server.close(() => resolve(port % 2 ? freePort() : port))
         })
     })
 }
