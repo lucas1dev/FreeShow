@@ -14,7 +14,9 @@ export type ProjectionMesh = { cols: number; rows: number; offsets: Point[]; smo
 export interface ProjectorConfig {
     id: string // "p1", "p2"...
     name: string
-    screen: { id: string; label: string; width: number; height: number; x?: number; y?: number } | null // width and height in physical px; x and y: where the system had it placed, in points
+    // width and height in physical px; x and y: where the system had it placed, in points, when all projectors were on.
+    // found: until they all are, whether it was only taken for it, as identical ones cannot be told apart, or chosen by the operator
+    screen: { id: string; label: string; width: number; height: number; x?: number; y?: number; found?: "guess" | "hand" } | null
     output: Size
     area?: Rect // points; the part of the display it uses, if not all of it (only in a "span")
     region: Rect // virtual canvas px; may go past the edge, and the excess stays black
@@ -244,10 +246,11 @@ export function projectionIssues(config: ProjectionConfig, { displays, operatorD
 
 /** false: projectors that are on ignore these settings and keep the last valid ones */
 export function canChangeWhileOn(config: ProjectionConfig, issues: ProjectionIssue[], inUse: DisplaysInUse): boolean {
+    const isOfAnother = (projectorId: string) => config.projectors.some((a) => a.id !== projectorId && !!a.screen && a.screen.id === inUse[projectorId])
     return blockingIssues(issues).every(({ code, projectorId }) => {
-        // the others can go on without it
+        // the others can go on without it, also when its display was taken for it, and is the one of another
         if (code === "no_display") return true
-        if (code === "missing_display") return !(projectorId in inUse)
+        if (code === "missing_display") return !(projectorId in inUse) || isOfAnother(projectorId)
         // the operator may have moved the main window to the display of a projector
         if (code === "operator_display") return inUse[projectorId] === config.projectors.find((a) => a.id === projectorId)?.screen?.id
         return false

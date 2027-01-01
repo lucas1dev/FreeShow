@@ -9,7 +9,7 @@ import { migrateAudioEffects } from "../audio/effects/audioEffectsHelpers"
 import { initAudioRouting } from "../audio/routing/audioRoutingInit"
 import { clone, keysToID } from "../components/helpers/array"
 import { checkFFmpeg, checkWindowCapture, setOutput, startScene, toggleOutputs } from "../components/helpers/output"
-import { findProjectors } from "../components/helpers/projectionRecovery"
+import { findLoadedProjectors } from "../components/helpers/projectionRecovery"
 import { migrateOutputsRtmp } from "../components/helpers/rtmpDestinations"
 import { defaultThemes } from "../components/settings/tabs/defaultThemes"
 import { sendMain } from "../IPC/main"
@@ -160,7 +160,7 @@ export function updateSettings(data: any) {
 
     // output
     if (data.outputs) {
-        if (Object.values<Output>(data.outputs).some((a) => a.projection?.enabled)) findProjectors()
+        if (Object.values<Output>(data.outputs).some((a) => a.projection?.enabled)) findLoadedProjectors()
 
         // wait until content is loaded
         setTimeout(
@@ -358,7 +358,7 @@ const updateList: { [key in SaveListSettings | SaveListSyncedSettings]: any } = 
         // RTMP check
         if (Object.values(v).some((out: any) => out.enabled && out.rtmp)) checkFFmpeg()
     },
-    savedOutputs: (v: any) => savedOutputs.set(v || []),
+    savedOutputs: (v: any) => savedOutputs.set(Array.isArray(v) ? v : []),
     sorted: (v: any) => sorted.set(v),
     styles: (v: any) => {
         // convert settings (<= v1.5.7)

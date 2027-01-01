@@ -1,5 +1,5 @@
 import { get } from "svelte/store"
-import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
+import { beforeEach, describe, expect, it, vi } from "vitest"
 import { applyLayout, createProjection, setScreen, type DisplayInfo, type ProjectionConfig } from "../../../types/Projection"
 
 const h = vi.hoisted(() => ({ sent: [] as { channel: string; data: any }[], toasts: [] as string[], environment: null as any, asked: 0 }))
@@ -21,7 +21,7 @@ vi.mock("./array", () => ({ clone: structuredClone }))
 vi.mock("./output", () => ({ getCurrentStyle: () => ({}), isDisplayOutput: () => true }))
 
 import { activePopup, outputs, outputState, projectionDisplays, saved } from "../../stores"
-import { canTurnOn, darkAreas, findProjectors, keepDisplaysFound, lossNotices, projectorsChanged, retryProjectors } from "./projectionRecovery"
+import { canTurnOn, darkAreas, findDisplays, findLoadedProjectors, findProjectors, keepDisplaysFound, lossNotices, projectorsChanged, retryProjectors } from "./projectionRecovery"
 
 const display = (id: number, place = id): DisplayInfo => ({ id: String(id), label: "ZH521", scaleFactor: 1, frequency: 60, bounds: { x: place * 2000, y: 0, width: 1920, height: 1080 } })
 const config = setScreen(setScreen(createProjection(), "p1", display(2)), "p2", display(3))
@@ -33,9 +33,12 @@ const waiting = { id: "pano", active: false as const, waiting: true }
 const projection = () => get(outputs).pano.projection!
 const setOutput = (projection: ProjectionConfig = config) => outputs.set({ pano: { enabled: true, name: "Pano", invisible: true, bounds: {}, projection } } as any)
 
-beforeAll(() => keepDisplaysFound())
+let stop = () => {}
 beforeEach(() => {
+    // as when FreeShow opens
+    stop()
     projectionDisplays.set(null)
+    stop = keepDisplaysFound()
     setOutput()
     outputState.set([])
     saved.set(true)
@@ -52,7 +55,7 @@ describe("telas com outro id", () => {
 
         // asked only once; outputs that come later, as from a backup, are looked at with what is known
         setOutput()
-        await findProjectors()
+        await findLoadedProjectors()
         expect(h.asked).toBe(1)
         expect(projection().projectors.map((a) => a.screen?.id)).toEqual(["8", "7"])
     })
@@ -62,6 +65,39 @@ describe("telas com outro id", () => {
         await findProjectors()
         expect(projection()).toBe(config)
         expect(h.sent).toEqual([])
+    })
+
+    it("os projetores ligam um de cada vez, com os ids trocados desde ontem: cada um tem a sua", () => {
+        const ids = () => projection().projectors.map((a) => a.screen?.id)
+        projectionDisplays.set(environment(1, display(1)))
+        projectionDisplays.set(environment(1, display(1), display(3, 2)))
+        projectionDisplays.set(environment(1, display(1), display(3, 2), display(2, 3)))
+        expect(ids()).toEqual(["3", "2"])
+    })
+
+    it("o que só um dos dois ligado fica no lugar do outro, abrir as configurações não muda", async () => {
+        projectionDisplays.set(all)
+        projectionDisplays.set(environment(1, display(1)))
+        projectionDisplays.set(environment(1, display(1), display(3, 2)))
+        const before = projection()
+        expect(before.projectors.map((a) => a.screen?.id)).toEqual(["2", "3"])
+        await findProjectors()
+        expect(projection()).toBe(before)
+    })
+
+    it("uma configuração guardada em outro dia, aberta com os projetores desligados: os ids dela não valem para os que ligarem", async () => {
+        projectionDisplays.set(all)
+        projectionDisplays.set(environment(1, display(1)))
+        const old = setScreen(setScreen(createProjection(), "p1", display(3, 2)), "p2", display(2, 3))
+        setOutput(await findDisplays(old))
+        projectionDisplays.set(all)
+        expect(projection().projectors.map((a) => a.screen?.id)).toEqual(["2", "3"])
+
+        projectionDisplays.set(environment(1, display(1)))
+        setOutput(old)
+        await findLoadedProjectors()
+        projectionDisplays.set(all)
+        expect(projection().projectors.map((a) => a.screen?.id)).toEqual(["2", "3"])
     })
 
     it("com os projetores ligados, a nova configuração vai sem perguntar", () => {

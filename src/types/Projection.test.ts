@@ -324,6 +324,14 @@ describe("canChangeWhileOn", () => {
         expect(canChange(setRegion(p, "p2", { start: 3000, size: 1920 }))).toBe(false)
     })
 
+    it("aceita dar a outro projetor a tela de um que fica sem", () => {
+        const connected = displays.slice(0, 2)
+        const corrected = withScreens(["3", "2"], displays)
+        expect(canChange(corrected, "1", connected, { p1: "2" })).toBe(true)
+        expect(canChange(corrected, "1", connected, { p1: "1" })).toBe(false)
+        expect(canChange(corrected, "1", connected, { p1: null })).toBe(false)
+    })
+
     it("um projetor sem janela, com a tela desligada, não segura os outros; os outros problemas, sim", () => {
         const connected = displays.slice(0, 2)
         const lost = { p1: "2" }

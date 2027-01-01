@@ -4,7 +4,7 @@ import { get } from "svelte/store"
 import { Main } from "../../../types/IPC/Main"
 import type { OutputState } from "../../../types/Output"
 import { axis, blockingIssues, projectionIssues, withoutWindow, type DisplayInfo, type ProjectionConfig, type ProjectionEnvironment, type Rect } from "../../../types/Projection"
-import { connectedDisplay, rebindDisplays, type ProjectorChanges } from "../../../types/projectionDisplays"
+import { bindDisplays, connectedDisplay, rebindDisplays, withSeen, type ProjectorChanges } from "../../../types/projectionDisplays"
 import { requestMain } from "../../IPC/main"
 import { outputs, outputState, projectionDisplays } from "../../stores"
 import { newToast } from "../../utils/common"
@@ -13,35 +13,40 @@ import { applyProjection, startProjection, storeProjection } from "./projection"
 
 /// DISPLAYS ///
 
-/** Asks the main process for the displays, once; from then on it tells every change. Also for outputs that came from another day */
+/** Asks the main process for the displays, once; from then on it tells every change */
 export async function findProjectors() {
-    if (get(projectionDisplays)) return rebindOutputs()
-    projectionDisplays.set((await requestMain(Main.PROJECTION_DISPLAYS)) || null)
+    if (!get(projectionDisplays)) projectionDisplays.set((await requestMain(Main.PROJECTION_DISPLAYS)) || null)
 }
 
-/** for settings that are not in an output yet */
-export async function findDisplays(config: ProjectionConfig): Promise<ProjectionConfig> {
-    if (!get(projectionDisplays)) await findProjectors()
+/** after outputs are loaded, which may be from another day, as in a backup */
+export async function findLoadedProjectors() {
     const environment = get(projectionDisplays)
-    return environment ? rebindDisplays(config, environment.displays, environment.operatorDisplayId) : config
+    if (environment) updateOutputs((config) => bindDisplays(config, environment.displays, environment.operatorDisplayId))
+    else await findProjectors()
+}
+
+/** for settings from another day that are not in an output yet */
+export async function findDisplays(config: ProjectionConfig): Promise<ProjectionConfig> {
+    await findProjectors()
+    const environment = get(projectionDisplays)
+    return environment ? bindDisplays(config, environment.displays, environment.operatorDisplayId) : config
 }
 
 /** From now on, each projector has the display it was set up with, whatever id the system gives to it now. Once, in the main window */
 export function keepDisplaysFound() {
-    let previous: DisplayInfo[] = []
-    projectionDisplays.subscribe((environment) => {
+    let seen: DisplayInfo[] = []
+    return projectionDisplays.subscribe((environment) => {
         if (!environment) return
-        rebindOutputs(previous)
-        previous = environment.displays
+        updateOutputs((config) => rebindDisplays(config, environment.displays, environment.operatorDisplayId, seen))
+        seen = withSeen(seen, environment.displays)
     })
 }
 
 // not something to save: it is found again the next time
-function rebindOutputs(previous: DisplayInfo[] = []) {
-    const { displays, operatorDisplayId } = get(projectionDisplays)!
+function updateOutputs(find: (config: ProjectionConfig) => ProjectionConfig) {
     Object.entries(get(outputs)).forEach(([id, { projection }]) => {
         if (!projection?.enabled) return
-        const found = rebindDisplays(projection, displays, operatorDisplayId, previous)
+        const found = find(projection)
         if (found === projection) return
 
         storeProjection(id, found, false)

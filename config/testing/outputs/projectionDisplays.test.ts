@@ -10,16 +10,87 @@ import { blended, closeApp, connectDisplays, gray, launch, mainPage, offscreenWi
 
 test.afterEach(closeApp)
 
-test("a projector that loses its display does not hold back the other one, and is on again when it is back", async () => {
-    test.setTimeout(170_000)
-    // as saved on another day: the system gives other ids now, and the places are not known
+// as saved on another day: the system gives other ids now, and the places are not known
+function savedElsewhere(): ProjectionConfig {
     const display = (id: number) => ({ id: String(id), label: "ZH521", bounds: { x: 0, y: 0, width: 1920, height: 1080 }, scaleFactor: 1, frequency: 60 })
     const projection = setScreen(setScreen(createProjection(), "p1", display(11)), "p2", display(12))
     projection.projectors.forEach(({ screen }) => {
         delete screen!.x
         delete screen!.y
     })
-    const app = await launch([{ id: "pano", name: "Panoramic", ...projection.canvas, fps: 60, style: "white", fields: { omt: false, projection } }], styles)
+    return projection
+}
+
+const seed = (projection: ProjectionConfig) => ({ id: "pano", name: "Panoramic", ...projection.canvas, fps: 60, style: "white", fields: { omt: false, projection } })
+
+const showAt = (what: string, expected: Parameters<typeof projectorsMatch>[1]) =>
+    waitFor(
+        what,
+        10_000,
+        () => projectorsMatch(4, expected),
+        async () => ({ expected, read: await readProjectors(expected.flat().map(([point]) => point)).catch(String) })
+    )
+
+/** the light in the middle of the seam says which settings, and which part, each projector that is on has. From left to right */
+const show = (what: string, config: ProjectionConfig, projectors: number[], x = 1776) =>
+    showAt(
+        what,
+        projectors.map((index) => {
+            const at = x - config.projectors[index].region.x
+            return [[[at, 540], blended(config, index, at, gray(255))]]
+        })
+    )
+
+test("identical projectors turned on one after the other, when the system exchanged their ids since the last time", async () => {
+    test.setTimeout(120_000)
+    const projection = savedElsewhere()
+    const app = await launch([seed(projection)], styles)
+    let main = await mainPage()
+    const goToOutputs = async () => {
+        await main.locator('button[data-title^="Settings"]').click()
+        await settingsControls(main).button("Outputs").first().click()
+    }
+
+    await waitFor("the output", 20_000, async () => !!(await offscreenWindow()))
+    await goToOutputs()
+    await connectDisplays(app, { left: 21, right: 22 })
+    await expect(settingsControls(main).button("Turn on projectors")).toBeEnabled()
+    await main.waitForTimeout(1_500) // a new display is only looked at after a second
+    await main.keyboard.press("ControlOrMeta+s")
+    const savedIds = () => app.settings().outputs.pano.projection.projectors.map((a: any) => a.screen.id)
+    await expect.poll(savedIds).toEqual(["21", "22"])
+
+    await app.reopen("close button")
+    main = await mainPage()
+    await waitFor("the output", 20_000, async () => !!(await offscreenWindow()))
+    await goToOutputs()
+    await connectDisplays(app, { left: 22 })
+    await settingsControls(main).button("Turn on projectors").click()
+    await main.locator(".popup").getByText("Keep").click({ timeout: 20_000 })
+    await show("the left half on the left one", projection, [0], 1700)
+
+    await test.step("with one on, only the operator can tell which one it is: saying so changes the wall", async () => {
+        const { button } = settingsControls(main)
+        for (const index of [1, 0]) {
+            const projector = ["P1 · Left", "P2 · Right"][index]
+            await main.locator(".textfield").filter({ hasText: projector }).first().click()
+            await main.getByRole("option", { name: /Screen \d+ · ZH521/ }).click()
+            await main.locator(".popup").getByText("Keep").click({ timeout: 20_000 })
+            await show(`the part of ${projector}`, projection, [index], 1700)
+            await expect(main.locator(".unapplied")).toHaveCount(0)
+            await expect(button("Turn off projectors")).toBeVisible()
+        }
+    })
+
+    await connectDisplays(app, { left: 22, right: 21 })
+    await show("each half on its own", projection, [0, 1], 1700)
+    await expect(main.locator(".popup")).toHaveCount(0)
+})
+
+test("a projector that loses its display does not hold back the other one, and is on again when it is back", async () => {
+    test.setTimeout(170_000)
+    const projection = savedElsewhere()
+    const app = await launch([seed(projection)], styles)
     const main = await mainPage()
     await waitFor("the output", 20_000, async () => !!(await offscreenWindow()))
     const { button, step, input, type, typeByHand } = settingsControls(main)
@@ -29,22 +100,6 @@ test("a projector that loses its display does not hold back the other one, and i
     const toast = main.locator(".toast")
     const slider = (name: string) => main.getByRole("slider", { name })
 
-    const showAt = (what: string, expected: [[number, number], number[]][][]) =>
-        waitFor(
-            what,
-            10_000,
-            () => projectorsMatch(4, expected),
-            async () => ({ expected, read: await readProjectors(expected.flat().map(([point]) => point)).catch(String) })
-        )
-    /** the light in the middle of the seam says which settings each projector that is on has */
-    const show = (what: string, config: ProjectionConfig, projectors: number[], x = 1776) =>
-        showAt(
-            what,
-            projectors.map((index) => {
-                const at = x - config.projectors[index].region.x
-                return [[[at, 540], blended(config, index, at, gray(255))]]
-            })
-        )
     const withGamma = (gamma: number): ProjectionConfig => ({ ...projection, gamma })
     const rightHalf = "P2 disconnected The right half has no picture."
 

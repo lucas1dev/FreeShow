@@ -2,7 +2,7 @@ import { BrowserWindow, screen, type BrowserWindowConstructorOptions, type WebCo
 import { getMainWindow, loadWindowContent, toApp } from "../.."
 import { OUTPUT } from "../../../types/Channels"
 import { PROJECTION_CONFIRM_MS, blockingIssues, canChangeWhileOn, changesDisplay, projectionIssues, projectorTargetId, type DisplayInfo, type DisplaysInUse, type ProjectionConfig, type ProjectionEnvironment, type ProjectorConfig, type Rect } from "../../../types/Projection"
-import { pictureFor, rebindDisplays, reconnects } from "../../../types/projectionDisplays"
+import { pictureFor, rebindDisplays, reconnects, withSeen } from "../../../types/projectionDisplays"
 import type { ProjectionPatternId } from "../../../types/projectionPatterns"
 import { CaptureHelper } from "../../capture/CaptureHelper"
 import { outputOptions } from "../../utils/windowOptions"
@@ -35,8 +35,8 @@ export class ProjectionWindows {
     // the main window, once the interface asked for the displays, and what it was told
     private static followed: BrowserWindow | null = null
     private static sentOperatorDisplayId = ""
-    // the displays when they were last looked at; the settings in use have their ids
-    private static known: DisplayInfo[] = []
+    // every display since the app started; the settings in use have the ids of these
+    private static seen: DisplayInfo[] = []
     // a page that crashes again right after a reload waits this long for the next one
     private static readonly RELOAD_INTERVAL_MS = 5000
     // a page that has not announced itself by then is reloaded once
@@ -70,7 +70,7 @@ export class ProjectionWindows {
 
         const environment = this.environment()
         this.sentOperatorDisplayId = environment.operatorDisplayId
-        if (!this.known.length) this.known = environment.displays // the interface finds the projectors among these
+        if (!this.seen.length) this.seen = environment.displays // the interface finds the projectors among these
         return environment
     }
 
@@ -203,7 +203,7 @@ export class ProjectionWindows {
             const after = this.onNow(outputId)
             ProjectionControl.sendChanges(outputId, { lost: before.filter((a) => !after.includes(a)), back: after.filter((a) => !before.includes(a)) })
         }
-        this.known = environment.displays
+        this.seen = withSeen(this.seen, environment.displays)
     }
 
     private static syncSpan(outputId: string, config: ProjectionConfig) {
@@ -329,8 +329,8 @@ export class ProjectionWindows {
 
     private static withDisplays(config: ProjectionConfig): ProjectionConfig {
         const { displays, operatorDisplayId } = this.environment()
-        const rebound = rebindDisplays(config, displays, operatorDisplayId, this.known)
-        if (!this.known.length) this.known = displays
+        const rebound = rebindDisplays(config, displays, operatorDisplayId, this.seen)
+        if (!this.seen.length) this.seen = displays
         return rebound
     }
 
