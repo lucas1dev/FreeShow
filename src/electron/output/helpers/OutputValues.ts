@@ -4,7 +4,6 @@ import { CaptureHelper } from "../../capture/CaptureHelper"
 import type { Output as OutputWindow } from "../Output"
 import { OutputHelper } from "../OutputHelper"
 import type { Output } from "../../../types/Output"
-import type { ProjectionConfig } from "../../../types/Projection"
 import { setOutputAlwaysOnTop } from "./OutputAlwaysOnTop"
 import { ProjectionControl } from "./ProjectionControl"
 
@@ -41,19 +40,19 @@ const setValues = {
     boundsLocked: (value: boolean, _window: BrowserWindow, id: string, output: OutputWindow) => {
         output.boundsLocked = value
         OutputHelper.Lifecycle.updateWindowConstraints(id)
-    },
-    // only for projectors that are on; the on/off button sends the settings along
-    projection: (value: ProjectionConfig | undefined, _window: BrowserWindow, id: string, output: OutputWindow) => {
-        ProjectionControl.update(id, { invisible: output.invisible, projection: value })
     }
 }
 
 export class OutputValues {
     static updateValue({ id, key, value, revision }: { id: string; key: string; value: any; revision?: number }) {
-        // also when it is ignored: the interface waits for an answer to the last one
-        if (key === "projection") ProjectionControl.noteRevision(id, revision)
-
         const output = OutputHelper.getOutput(id)
+        if (key === "projection") {
+            // also when it is ignored: the interface waits for an answer to the last one
+            ProjectionControl.noteRevision(id, revision)
+            // the projectors stay on while the page of the output is made again
+            return ProjectionControl.update(id, { invisible: output?.invisible ?? true, projection: value })
+        }
+
         if (!output) return
         if (!(key in setValues)) return
 

@@ -23,7 +23,7 @@ export class OutputVisibility {
         const asked = data.outputs.map((a) => this.asShown(a))
         // presenting again turns on what is not on a screen, and leaves the rest alone
         const kept = data.resume ? asked.filter((a) => this.staysOn(a)) : []
-        kept.forEach(({ id }) => newStates.push(ProjectionControl.stateOf(id, true)))
+        kept.forEach(({ id }) => newStates.push(ProjectionControl.stateOf(id, !ProjectionWindows.isWaiting(id))))
         const outputs = asked.filter((a) => !kept.includes(a))
 
         // list order decides stacking; offscreen outputs are created first (awaited) so displayed ones can join their render
@@ -96,7 +96,7 @@ export class OutputVisibility {
         if (!this.hasWindow(output.id)) return false
 
         const { span, window } = OutputHelper.getOutput(output.id)
-        if (span || (output.projection?.enabled && !isSpan(output))) return ProjectionWindows.hasWindows(output.id)
+        if (span || (output.projection?.enabled && !isSpan(output))) return ProjectionWindows.isActive(output.id)
         return this.isFit(output) && window.isVisible()
     }
 

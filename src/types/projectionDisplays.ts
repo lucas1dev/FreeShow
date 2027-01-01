@@ -3,20 +3,26 @@
 
 import type { DisplayInfo, ProjectionConfig, ProjectorConfig, Rect } from "./Projection"
 
+/** ids of the projectors that lost their display and of the ones that are on again, and of all that are on now */
+export type ProjectorChanges = { id: string; lost: string[]; back: string[]; on: string[] }
+
 type ProjectorScreen = NonNullable<ProjectorConfig["screen"]>
 
 /** The display that `screen` was chosen from. The id alone says little: after a restart, the system can give it to another display */
-export function connectedDisplay<T extends { id: string; label: string }>(screen: ProjectorScreen | null, displays: T[]): T | null {
+export function connectedDisplay<T extends { id: string; label: string }>(screen: { id: string; label: string } | null, displays: T[]): T | null {
     return (screen && displays.find((a) => a.id === screen.id && hasSameName(screen, a))) || null
 }
 
+type Evidence = (screen: ProjectorScreen, display: DisplayInfo) => boolean
+
 // from the surest to the last resort. Twins have the same name and size, and the system remembers where each one was placed
-const EVIDENCE: ((screen: ProjectorScreen, display: DisplayInfo) => boolean)[] = [(a, b) => a.id === b.id && hasSameName(a, b) && hasSamePlace(a, b), (a, b) => hasSameName(a, b) && hasSamePlace(a, b), (a, b) => a.id === b.id && hasSameName(a, b), (a, b) => !!a.label && hasSameName(a, b) && hasSameSize(a, b), (a, b) => !!a.label && hasSameName(a, b)]
+const EVIDENCE: Evidence[] = [(a, b) => a.id === b.id && hasSameName(a, b) && hasSamePlace(a, b), (a, b) => hasSameName(a, b) && hasSamePlace(a, b), (a, b) => a.id === b.id && hasSameName(a, b), (a, b) => !!a.label && hasSameName(a, b) && hasSameSize(a, b), (a, b) => !!a.label && hasSameName(a, b)]
 
 /**
  * The same settings, with the display that each projector has now; the same object when nothing changed.
  * One that was not found keeps what is known about its display.
- * `previous`: the displays from before the last change. One that stayed connected is still the same, wherever it is placed now
+ * `previous`: the displays from before the last change, when the settings already had their ids. Since then the same id is the same display,
+ * wherever it is placed now, and any other one that was already there is not the one that was missing
  */
 export function rebindDisplays(config: ProjectionConfig, displays: DisplayInfo[], operatorDisplayId: string, previous: DisplayInfo[] = []): ProjectionConfig {
     if (config.layout === "span") return config // it follows the displays, not the other way around
@@ -24,21 +30,23 @@ export function rebindDisplays(config: ProjectionConfig, displays: DisplayInfo[]
     const found = new Map<ProjectorConfig, DisplayInfo>()
     const isFree = (display: DisplayInfo) => ![...found.values()].includes(display)
 
-    for (const projector of config.projectors) {
-        const display = connectedDisplay(projector.screen, displays)
-        if (display && connectedDisplay(projector.screen, previous) && isFree(display)) found.set(projector, display)
+    if (previous.length) {
+        for (const projector of config.projectors) {
+            const display = connectedDisplay(projector.screen, displays)
+            if (display && isFree(display)) found.set(projector, display)
+        }
     }
 
     // the first projector is the one on the left, or on top
     const start = config.arrangement === "column" ? "y" : "x"
-    const inOrder = [...displays].sort((a, b) => a.bounds[start] - b.bounds[start])
+    const candidates = displays.filter((a) => !connectedDisplay(a, previous)).sort((a, b) => a.bounds[start] - b.bounds[start])
     EVIDENCE.forEach((isMatch, i) => {
         for (const projector of config.projectors) {
             const { screen } = projector
             if (!screen || found.has(projector)) continue
             // only when there is no doubt: then it is the operator who has to move the FreeShow window
             const mayBeOperators = i === 0
-            const display = inOrder.find((a) => isFree(a) && (mayBeOperators || a.id !== operatorDisplayId) && isMatch(screen, a))
+            const display = candidates.find((a) => isFree(a) && (mayBeOperators || a.id !== operatorDisplayId) && isMatch(screen, a))
             if (display) found.set(projector, display)
         }
     })

@@ -2,6 +2,7 @@ import { toApp } from "../.."
 import { MAIN, OUTPUT } from "../../../types/Channels"
 import type { Output, OutputState } from "../../../types/Output"
 import type { ProjectionConfig } from "../../../types/Projection"
+import type { ProjectorChanges } from "../../../types/projectionDisplays"
 import { OutputHelper } from "../OutputHelper"
 import { OutputVisibility } from "./OutputVisibility"
 import { ProjectionWindows } from "./ProjectionWindows"
@@ -17,9 +18,17 @@ export class ProjectionControl {
             return false
         }
 
-        if (ProjectionWindows.show(id, config)) return true
+        const wereOn = ProjectionWindows.hasWindows(id)
+        if (ProjectionWindows.show(id, config)) {
+            if (!wereOn) this.sendChanges(id, { lost: ProjectionWindows.lostOf(id), back: [] })
+            return true
+        }
 
-        // one that lost all its projectors while on is off from here, as the button says
+        if (ProjectionWindows.isWaiting(id)) {
+            if (!autoStartup) toApp(MAIN, { channel: "ALERT", data: "projection.waiting_displays" })
+            return false
+        }
+
         ProjectionWindows.hide(id)
         if (!autoStartup) toApp(MAIN, { channel: "ALERT", data: "projection.error_displays" })
         return false
@@ -56,6 +65,11 @@ export class ProjectionControl {
         this.sendState(id)
     }
 
+    /** for the operator, who is rarely looking at the settings: the projectors that lost their display, and the ones that are on again */
+    static sendChanges(id: string, changes: { lost: string[]; back: string[] }) {
+        if (changes.lost.length || changes.back.length) toApp(OUTPUT, { channel: "PROJECTORS_CHANGED", data: { id, ...changes, on: ProjectionWindows.onNow(id) } satisfies ProjectorChanges })
+    }
+
     static sendState(id: string) {
         toApp(OUTPUT, { channel: "OUTPUT_STATE", data: [this.stateOf(id, ProjectionWindows.hasWindows(id))] })
     }
@@ -70,6 +84,7 @@ export class ProjectionControl {
         const inUse = config ? { displays: ProjectionWindows.displaysInUse(id), config } : {}
         const revision = this.revisions.get(id)
         const pattern = ProjectionWindows.patternOnAir(id)
-        return { id, active, ...inUse, ...(revision === undefined ? {} : { revision }), ...(pattern && { pattern }) }
+        const isWaiting = ProjectionWindows.isWaiting(id)
+        return { id, active, ...(isWaiting && { waiting: true }), ...inUse, ...(revision === undefined ? {} : { revision }), ...(pattern && { pattern }) }
     }
 }

@@ -70,6 +70,16 @@ describe("achar de novo a tela de cada projetor", () => {
         expect(rebound.projectors.map((a) => a.screen?.x)).toEqual([3840, 1920])
     })
 
+    it("com o FreeShow aberto, só uma tela que acabou de chegar pode ser a que faltava", () => {
+        const spare = display(9, 5760)
+        expect(found([operator, left, spare], [operator, left, right, spare])).toEqual(["2", null])
+        expect(found([operator, left, spare, display(7, 9000)], [operator, left, spare])).toEqual(["2", "7"])
+    })
+
+    it("com o FreeShow aberto, a que volta com o mesmo id é a mesma, também no lugar da outra", () => {
+        expect(found([operator, display(3, 1920)], [operator])).toEqual([null, "3"])
+    })
+
     it("o que sobrou tem o id de um e o lugar do outro: é de um só", () => {
         const rebound = rebindDisplays(config, [operator, display(2, 3840)], "1")
         expect(rebound.projectors.map((a) => a.screen?.id)).toEqual(["", "2"])
