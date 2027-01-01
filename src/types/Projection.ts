@@ -42,8 +42,11 @@ export interface ProjectionConfig {
 export type DisplayInfo = { id: string; label: string; bounds: Rect; scaleFactor: number; frequency: number } // bounds in points, as in Electron
 export type ProjectionIssue = { code: "no_display" | "missing_display" | "duplicate_display" | "operator_display" | "no_overlap" | "triple_overlap" | "mixed_refresh"; projectorId: string }
 
-/** what the main process knows about the displays; `windowed`: the projectors are simulated by windows */
-export type ProjectionEnvironment = { displays: DisplayInfo[]; operatorDisplayId: string; windowed: boolean }
+/**
+ * What the main process knows about the displays. `windowed`: the projectors are simulated by windows.
+ * `maxDisplays`: how many this computer accepts, when that is known. `cannotDraw`: why the projectors would stay black
+ */
+export type ProjectionEnvironment = { displays: DisplayInfo[]; operatorDisplayId: string; windowed: boolean; maxDisplays?: number; cannotDraw?: "acceleration" | "graphics" }
 /** the display each projector that has a window uses, by projector id; null when it is simulated by a window */
 export type DisplaysInUse = { [projectorId: string]: string | null }
 
@@ -242,6 +245,14 @@ export function blockingIssues(issues: ProjectionIssue[]): ProjectionIssue[] {
 export function projectionIssues(config: ProjectionConfig, { displays, operatorDisplayId, windowed }: ProjectionEnvironment): ProjectionIssue[] {
     const issues = validateProjection(config, displays, operatorDisplayId)
     return windowed ? issues.filter((a) => a.code !== "no_display") : issues
+}
+
+/** when there are not enough displays for the projectors and the operator. One that was disconnected is not counted: it has its own warning */
+export function displayShortage(config: ProjectionConfig, { displays, windowed }: ProjectionEnvironment): { needed: number; connected: number } | null {
+    const connected = displays.length
+    const disconnected = config.projectors.filter((a) => a.screen && !connectedDisplay(a.screen, displays)).length
+    const needed = config.projectors.length + 1
+    return !windowed && needed - disconnected > connected ? { needed, connected } : null
 }
 
 /** false: projectors that are on ignore these settings and keep the last valid ones */

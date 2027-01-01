@@ -1,4 +1,5 @@
 import { BrowserWindow, screen, type BrowserWindowConstructorOptions, type WebContents } from "electron"
+import os from "os"
 import { getMainWindow, loadWindowContent, toApp } from "../.."
 import { OUTPUT } from "../../../types/Channels"
 import { PROJECTION_CONFIRM_MS, blockingIssues, canChangeWhileOn, changesDisplay, projectionIssues, projectorTargetId, type DisplayInfo, type DisplaysInUse, type ProjectionConfig, type ProjectionEnvironment, type ProjectorConfig, type Rect } from "../../../types/Projection"
@@ -13,7 +14,7 @@ import { OutputVisibility } from "./OutputVisibility"
 import { ProjectionControl } from "./ProjectionControl"
 import { RevertTimer } from "./projectionRevert"
 import { spanAgain } from "./outputSpan"
-import { lowestRefresh, outputIdOf, presentTargetsFor, windowedBounds } from "./projectionTargets"
+import { displayLimitOf, lowestRefresh, outputIdOf, presentTargetsFor, windowedBounds } from "./projectionTargets"
 import { RenderGroups } from "./RenderGroups"
 
 // displayId: null for a projector simulated by a window
@@ -68,7 +69,7 @@ export class ProjectionWindows {
             })
         }
 
-        const environment = this.environment()
+        const environment: ProjectionEnvironment = { ...this.environment(), maxDisplays: displayLimitOf(os.cpus()[0]?.model), cannotDraw: this.cannotDraw() }
         this.sentOperatorDisplayId = environment.operatorDisplayId
         if (!this.seen.length) this.seen = environment.displays // the interface finds the projectors among these
         return environment
@@ -78,11 +79,20 @@ export class ProjectionWindows {
         if (this.followed) toApp(OUTPUT, { channel: "PROJECTION_DISPLAYS", data: this.followEnvironment() })
     }
 
+    /** the capture worker gives them their frames, and it needs the graphics card: without it they would stay black */
+    static cannotDraw(): ProjectionEnvironment["cannotDraw"] {
+        const { Lifecycle } = OutputHelper
+        if (Lifecycle.presenterCanDraw()) return undefined
+        return Lifecycle.isHardwareAccelerationDisabled() ? "acceleration" : "graphics"
+    }
+
     /**
      * Turns on the projectors that have their display. The others follow when theirs is back, unless that was turned off.
      * false: no projector window exists, because something keeps them from turning on, or because it waits for a display (`isWaiting`)
      */
     static show(outputId: string, settings: ProjectionConfig): boolean {
+        if (!this.isActive(outputId) && this.cannotDraw()) return false
+
         const config = this.withDisplays(settings)
         if (config.layout === "span") this.apply(outputId, config)
         else if (this.hasWindows(outputId)) this.update(outputId, config)
@@ -242,6 +252,10 @@ export class ProjectionWindows {
     /** on, even while no window is ready yet, or waiting for a display */
     static isActive(outputId: string): boolean {
         return this.configs.has(outputId)
+    }
+
+    static isAnyActive(): boolean {
+        return this.configs.size > 0
     }
 
     /** no projector has its display: the first one that is back turns on by itself */

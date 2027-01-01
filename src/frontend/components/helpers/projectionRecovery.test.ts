@@ -183,6 +183,11 @@ describe("o que dá para ligar", () => {
         expect(canTurnOn(setScreen(config, "p2", null), all)).toBe(false)
         expect(canTurnOn(config, { ...all, operatorDisplayId: "3" })).toBe(false)
     })
+
+    it("sem a placa de vídeo, nada: os projetores ficariam pretos", () => {
+        expect(canTurnOn(config, { ...all, cannotDraw: "graphics" })).toBe(false)
+        expect(canTurnOn(config, { ...all, cannotDraw: "acceleration" })).toBe(false)
+    })
 })
 
 describe("parte escura nas prévias", () => {

@@ -16,7 +16,10 @@ export const gray = (level: number): Rgb => [level, level, level]
 
 const wideStyle = (name: string, background: string) => ({ name, background, aspectRatio: { width: 16, height: 9, outputResolutionAsRatio: true } })
 export const styles = {
+    thirds: wideStyle("Thirds", "linear-gradient(90deg, #ff0000 33.33%, #00ff00 33.33% 66.67%, #0000ff 66.67%)"),
+    stacked: wideStyle("Stacked", "linear-gradient(180deg, #ff0000 50%, #00ff00 50%)"),
     halves: wideStyle("Halves", "linear-gradient(90deg, #ff0000 50%, #00ff00 50%)"),
+    red: wideStyle("Red", "#ff0000"),
     blue: wideStyle("Blue", "#0000ff"),
     white: wideStyle("White", "#ffffff"),
     black: wideStyle("Black", "#000000")

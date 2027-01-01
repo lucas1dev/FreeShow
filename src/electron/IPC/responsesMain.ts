@@ -12,7 +12,7 @@ import type { ErrorLog, LyricSearchResult, OS } from "../../types/Main"
 import { completeLLM, fetchProviderModels } from "../ai/llm/llmProviders"
 import { setAiKey } from "../ai/setup/aiKeys"
 import { aiHandleLocalSetup, LocalModelManager } from "../ai/setup/LocalModelManager"
-import { isNativeWayland } from "../utils/gpu"
+import { gpuStateSettled, isNativeWayland } from "../utils/gpu"
 import { aiGetModelStatus } from "../ai/setup/status"
 import { SpeechToText } from "../ai/stt/SpeechToTextManager"
 import { getAudioMetadata } from "../audio/audio"
@@ -128,7 +128,10 @@ export const mainResponses: MainResponses = {
     [Main.GET_SCREENS]: () => getScreens(),
     [Main.GET_WINDOWS]: () => getScreens("window"),
     [Main.GET_DISPLAYS]: () => screen.getAllDisplays(),
-    [Main.PROJECTION_DISPLAYS]: () => ProjectionWindows.followEnvironment(),
+    [Main.PROJECTION_DISPLAYS]: async () => {
+        await gpuStateSettled // until then it looks as if there were no graphics card
+        return ProjectionWindows.followEnvironment()
+    },
     [Main.GET_GRAPHICS_DEVICES]: async () => await listGraphicsDevices(),
     [Main.GET_PERFORMANCE_METRICS]: () => getPerformanceMetrics(),
     [Main.OUTPUT]: (_, e) => (e.sender.id === getMainWindow()?.webContents.id ? "false" : "true"),

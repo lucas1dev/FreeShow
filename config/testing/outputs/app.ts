@@ -23,7 +23,7 @@ export class App {
         private env: { [key: string]: string }
     ) {}
 
-    static async launch(seeds: OutputSeed[], styles: object = {}, env: { [key: string]: string } = {}, settings: object = {}) {
+    static async launch(seeds: OutputSeed[], styles: object = {}, env: { [key: string]: string } = {}, settings: object = {}, config: object = {}) {
         const [store, data, chromium] = Array.from({ length: 3 }, () => tmp.dirSync({ unsafeCleanup: true }))
         const dirs = { store, data, chromium }
         const port = await freePort()
@@ -48,7 +48,7 @@ export class App {
                 }
             ])
         )
-        fs.writeFileSync(path.join(store.name, "config.json"), JSON.stringify({ loaded: true, dataPath: data.name }))
+        fs.writeFileSync(path.join(store.name, "config.json"), JSON.stringify({ loaded: true, dataPath: data.name, ...config }))
         fs.writeFileSync(path.join(store.name, "settings.json"), JSON.stringify({ initialized: true, alertUpdates: false, language: "en", outputs, ports: { remote: 5510, stage: 5511, companion: port - 1 }, serverData: { companion: { enabled: true } }, ...settings }))
         fs.writeFileSync(path.join(store.name, "settings_synced.json"), JSON.stringify({ styles }))
 

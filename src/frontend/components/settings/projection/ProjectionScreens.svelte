@@ -1,8 +1,8 @@
 <script lang="ts">
-    import { MAX_CANVAS, MAX_PROJECTORS, MIN_PROJECTORS, MIN_REGION, MIN_SEAM, applyLayout, axis, blockingIssues, isAutoLayout, physicalOverlap, projectionIssues, setRegion, type ProjectionConfig, type ProjectorConfig } from "../../../../types/Projection"
+    import { MAX_CANVAS, MAX_PROJECTORS, MIN_PROJECTORS, MIN_REGION, MIN_SEAM, applyLayout, axis, blockingIssues, displayShortage, isAutoLayout, physicalOverlap, projectionIssues, setRegion, type ProjectionConfig, type ProjectorConfig } from "../../../../types/Projection"
     import { chooseDisplay, connectedDisplay, reconnects } from "../../../../types/projectionDisplays"
     import { lostAdjustments } from "../../../../types/projectionGeometry"
-    import { outputs, outputState, projectionDisplays } from "../../../stores"
+    import { os, outputs, outputState, projectionDisplays } from "../../../stores"
     import { translateText } from "../../../utils/language"
     import { confirmCustom } from "../../../utils/popup"
     import { toggleOutputs } from "../../helpers/output"
@@ -16,6 +16,7 @@
     import MaterialNumberInput from "../../inputs/MaterialNumberInput.svelte"
     import MaterialTextInput from "../../inputs/MaterialTextInput.svelte"
     import MaterialToggleSwitch from "../../inputs/MaterialToggleSwitch.svelte"
+    import ProjectionNotice from "./ProjectionNotice.svelte"
     import ProjectionPreview from "./ProjectionPreview.svelte"
     import ProjectionSlider from "./ProjectionSlider.svelte"
     import UnappliedNotice from "./UnappliedNotice.svelte"
@@ -32,12 +33,31 @@
     $: displays = $projectionDisplays?.displays || []
     $: issues = $projectionDisplays ? projectionIssues(projection, $projectionDisplays) : []
     $: isReady = canTurnOn(projection, $projectionDisplays)
+    $: cannotDraw = $projectionDisplays?.cannotDraw
+    $: shortage = getShortage(projection, $projectionDisplays)
 
     $: ({ start, size, cross, crossSize } = axis(projection))
     $: isManual = projection.layout === "manual"
     $: projectorLength = projection.projectors[0].output[size]
     $: overlaps = projection.seams.map((_, i) => physicalOverlap(projection, i))
     $: overlapShare = (overlap: number) => ` · ${Math.round((100 * overlap) / projectorLength)}%`
+
+    // THIS COMPUTER
+
+    function getShortage(projection: ProjectionConfig, environment: typeof $projectionDisplays): { title: string; text: string } | null {
+        const shortage = environment && displayShortage(projection, environment)
+        if (!shortage) return null
+
+        const { needed, connected } = shortage
+        const limit = environment.maxDisplays
+        // no cable or adapter would help
+        const isPastLimit = !!limit && needed > limit
+        const counts = [projection.projectors.length, needed, connected].map(String)
+        return {
+            title: isPastLimit ? translateText("projection.display_limit", null, [String(limit)]) : translateText("projection.not_enough_displays"), //
+            text: translateText(`projection.${isPastLimit ? "display_limit" : "not_enough_displays"}_tip`, null, counts)
+        }
+    }
 
     // HINT
 
@@ -120,6 +140,10 @@
     $: lossOptions = (["keep", "fit"] as const).map((value) => ({ value, label: translateText(`projection.on_lost_${value}${count}`) }))
 </script>
 
+{#if cannotDraw}
+    <ProjectionNotice type="warning" title={translateText("projection.cannot_draw")} text={translateText(`projection.cannot_draw_${cannotDraw}`)} />
+{/if}
+
 <ProjectionPreview {outputId} {projection} />
 
 <div class="info">
@@ -163,6 +187,13 @@
         </div>
     {/each}
 </div>
+
+{#if shortage}
+    <ProjectionNotice {...shortage} />
+{/if}
+{#if $os.wayland}
+    <ProjectionNotice type="warning" title={translateText("projection.wayland")} text={translateText("projection.wayland_tip")} />
+{/if}
 
 <InputRow style="margin-top: 15px;">
     <MaterialDropdown label="projection.on_lost" value={projection.onLost} options={lossOptions} on:change={(e) => saveProjection(outputId, { ...projection, onLost: e.detail })} />

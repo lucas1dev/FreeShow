@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { applyLayout, blockingIssues, canChangeWhileOn, changesDisplay, createProjection, fontSizeRatioFor, isAutoLayout, moveSeamEdge, physicalOverlap, projectionIssues, projectorTargetId, seamCuts, setRegion, setScreen, setSeam, validateProjection, validBlending, withoutWindow, type DisplayInfo } from "./Projection"
+import { applyLayout, blockingIssues, canChangeWhileOn, changesDisplay, createProjection, displayShortage, fontSizeRatioFor, isAutoLayout, moveSeamEdge, physicalOverlap, projectionIssues, projectorTargetId, seamCuts, setRegion, setScreen, setSeam, validateProjection, validBlending, withoutWindow, type DisplayInfo } from "./Projection"
 
 function display(id: string, width = 1920, height = 1080, scaleFactor = 1, frequency = 60): DisplayInfo {
     return { id, label: `Display ${id}`, bounds: { x: 0, y: 0, width, height }, scaleFactor, frequency }
@@ -237,6 +237,18 @@ describe("validateProjection", () => {
 })
 
 describe("setScreen", () => {
+    it.each([
+        ["100%", 1920, 1080, 1],
+        ["125%", 1536, 864, 1.25],
+        ["150%", 1280, 720, 1.5],
+        ["200%", 960, 540, 2],
+        ["300%", 640, 360, 3]
+    ])("usa os pixels do projetor com a escala do sistema em %s", (_name, width, height, scaleFactor) => {
+        const p = setScreen(createProjection(), "p1", display("2", width, height, scaleFactor))
+        expect(p.projectors[0].output).toEqual({ width: 1920, height: 1080 })
+        expect(p.canvas).toEqual({ width: 3552, height: 1080 })
+    })
+
     it("usa o tamanho físico da tela, sem mexer no layout nem nas emendas", () => {
         const before = setSeam(createProjection(), 0, { start: 1680, end: 1840 })
         const p = setScreen(before, "p1", display("2", 960, 540, 2))
@@ -300,6 +312,30 @@ describe("projectionIssues", () => {
         const p = setScreen(createProjection(), "p1", display("1"))
         expect(projectionIssues(p, environment).map((a) => a.code)).toEqual(["operator_display", "no_display"])
         expect(projectionIssues(p, { ...environment, windowed: true }).map((a) => a.code)).toEqual(["operator_display"])
+    })
+})
+
+describe("displayShortage", () => {
+    const connected = ["1", "2", "3"].map((id) => display(id))
+    const environment = { displays: connected, operatorDisplayId: "1", windowed: false }
+
+    it("conta os projetores e a tela do operador", () => {
+        expect(displayShortage(createProjection(2), environment)).toBeNull()
+        expect(displayShortage(createProjection(3), environment)).toEqual({ needed: 4, connected: 3 })
+        expect(displayShortage(createProjection(2), { ...environment, displays: connected.slice(0, 1) })).toEqual({ needed: 3, connected: 1 })
+    })
+
+    it("um projetor desconectado já tem o seu aviso, e não conta como tela que falta", () => {
+        const both = withScreens(["2", "3"], connected)
+        expect(displayShortage(both, { ...environment, displays: connected.slice(0, 2) })).toBeNull()
+        expect(displayShortage(both, { ...environment, displays: connected.slice(0, 1) })).toBeNull()
+        // mas falta uma para o terceiro
+        const three = applyLayout(both, { count: 3 })
+        expect(displayShortage(three, { ...environment, displays: connected.slice(0, 2) })).toEqual({ needed: 4, connected: 2 })
+    })
+
+    it("projetores simulados não precisam de tela", () => {
+        expect(displayShortage(createProjection(4), { ...environment, windowed: true })).toBeNull()
     })
 })
 

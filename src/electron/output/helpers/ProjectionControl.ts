@@ -30,7 +30,7 @@ export class ProjectionControl {
         }
 
         ProjectionWindows.hide(id)
-        if (!autoStartup) toApp(MAIN, { channel: "ALERT", data: "projection.error_displays" })
+        if (!autoStartup) this.sayWhyOff()
         return false
     }
 
@@ -56,7 +56,18 @@ export class ProjectionControl {
         }
 
         this.revert(id)
-        toApp(MAIN, { channel: "ALERT", data: "projection.error_displays" })
+        this.sayWhyOff()
+    }
+
+    private static sayWhyOff() {
+        const reason = ProjectionWindows.cannotDraw()
+        toApp(MAIN, { channel: "ALERT", data: reason ? `projection.cannot_draw_${reason}` : "projection.error_displays" })
+    }
+
+    /** The graphics card stopped delivering pictures. The projectors stay on without one: turning them off would show the desktop to the audience */
+    static pictureLost() {
+        ProjectionWindows.sendEnvironment()
+        if (ProjectionWindows.isAnyActive()) toApp(MAIN, { channel: "ALERT", data: "projection.picture_lost" })
     }
 
     static revert(id: string) {

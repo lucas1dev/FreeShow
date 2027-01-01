@@ -56,7 +56,7 @@ function updateOutputs(find: (config: ProjectionConfig) => ProjectionConfig) {
 
 /** turning on does not wait for the projectors that are not connected, as long as there is one */
 export function canTurnOn(config: ProjectionConfig, environment: ProjectionEnvironment | null): boolean {
-    if (!environment) return false
+    if (!environment || environment.cannotDraw) return false
     const blocking = blockingIssues(projectionIssues(config, environment))
     return blocking.every((a) => a.code === "missing_display") && blocking.length < config.projectors.length
 }

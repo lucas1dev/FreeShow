@@ -13,6 +13,11 @@ export function lowestRefresh(frequencies: number[], fallback: number): number {
     return known.length ? Math.round(Math.min(...known)) : fallback
 }
 
+/** how many displays a computer with this processor accepts, its own included; undefined when that is not known */
+export function displayLimitOf(processor: string | undefined): number | undefined {
+    return processor === "Apple M4" ? 3 : undefined
+}
+
 /** "abc#p1" → "abc"; an output's own id stays as it is */
 export function outputIdOf(targetId: string): string {
     return targetId.split("#")[0]

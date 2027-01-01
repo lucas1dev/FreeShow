@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { lowestRefresh, outputIdOf, presentTargetsFor, windowedBounds } from "./projectionTargets"
+import { displayLimitOf, lowestRefresh, outputIdOf, presentTargetsFor, windowedBounds } from "./projectionTargets"
 
 describe("presentTargetsFor", () => {
     it("sem projetores, a própria saída desenha", () => {
@@ -22,6 +22,13 @@ describe("lowestRefresh", () => {
         // Electron reports 0 when the system does not tell the rate
         expect(lowestRefresh([0], 60)).toBe(60)
         expect(lowestRefresh([0, 50], 60)).toBe(50)
+    })
+})
+
+describe("displayLimitOf", () => {
+    it("só o que se sabe: o M4 básico aceita três; os outros não têm limite conhecido", () => {
+        expect(displayLimitOf("Apple M4")).toBe(3)
+        for (const other of ["Apple M4 Pro", "Apple M4 Max", "Apple M1", "13th Gen Intel(R) Core(TM) i7", undefined]) expect(displayLimitOf(other)).toBeUndefined()
     })
 })
 

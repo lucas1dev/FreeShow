@@ -5,7 +5,7 @@ import { applyLayout, createProjection, setRegion, setScreen, type DisplayInfo, 
 // The rules of projectors that are on, with fake windows and displays. The real ones are in config/testing/outputs/projection*.test.ts
 
 // stack: the open windows, the one in front last
-const h = vi.hoisted(() => ({ displays: [] as any[], operator: 1, sent: [] as { channel: string; data: any }[], outputs: {} as { [id: string]: any }, stack: [] as any[], toPages: [] as [any, { channel: string; data: any }][], toOutputs: [] as [string, { channel: string; data: any }][], alone: new Map<string, boolean>(), mainPage: {} as { [event: string]: (...args: any[]) => void }, createOutput: vi.fn(), boundsChanged: vi.fn(), canDraw: true, onMove: () => {} }))
+const h = vi.hoisted(() => ({ displays: [] as any[], operator: 1, sent: [] as { channel: string; data: any }[], outputs: {} as { [id: string]: any }, stack: [] as any[], toPages: [] as [any, { channel: string; data: any }][], toOutputs: [] as [string, { channel: string; data: any }][], alone: new Map<string, boolean>(), mainPage: {} as { [event: string]: (...args: any[]) => void }, createOutput: vi.fn(), boundsChanged: vi.fn(), canDraw: true, accelerationOff: false, onMove: () => {} }))
 
 vi.mock("electron", () => {
     class BrowserWindow {
@@ -47,7 +47,7 @@ vi.mock("../..", () => {
 vi.mock("../../capture/CaptureHelper", () => ({ CaptureHelper: { MAX_CONFIGURABLE_FPS: 60, updateRenderRate: () => {} } }))
 vi.mock("../../blackmagic/bmdTalk", () => ({ initializeSender: () => {} }))
 vi.mock("../../utils/windowOptions", () => ({ outputOptions: {} }))
-vi.mock("../OutputHelper", () => ({ OutputHelper: { getOutput: (id: string) => h.outputs[id], setOutput: () => {}, Bounds: { updateBounds: () => {} }, Lifecycle: { requestRepaint: () => {}, createOutput: h.createOutput, boundsChanged: h.boundsChanged, presenterCanDraw: () => h.canDraw }, Send: { sendToWindow: (id: string, message: any) => h.toOutputs.push([id, message]) } } }))
+vi.mock("../OutputHelper", () => ({ OutputHelper: { getOutput: (id: string) => h.outputs[id], setOutput: () => {}, Bounds: { updateBounds: () => {} }, Lifecycle: { requestRepaint: () => {}, createOutput: h.createOutput, boundsChanged: h.boundsChanged, presenterCanDraw: () => h.canDraw, isHardwareAccelerationDisabled: () => h.accelerationOff }, Send: { sendToWindow: (id: string, message: any) => h.toOutputs.push([id, message]) } } }))
 vi.mock("./OutputAlwaysOnTop", () => ({ setOutputAlwaysOnTop: () => {}, useOutputPanel: () => false }))
 vi.mock("./OutputBounds", () => ({ OutputBounds: { disableWindowMoveListener: () => {}, updateBounds: () => {} } }))
 vi.mock("./OutputPresenter", () => ({ OutputPresenter: { connect: () => {}, disconnect: () => {}, resetWorker: () => {} } }))
@@ -807,6 +807,80 @@ describe("sem a página da saída, que o sistema também fecha", () => {
         await ProjectionControl.start({ id: "pano", config, output })
         expect(h.createOutput).not.toHaveBeenCalled()
         expect(lastState()).toMatchObject({ active: true })
+    })
+})
+
+describe("sem a placa de vídeo, que entrega a imagem aos projetores", () => {
+    const alerts = () => h.sent.filter((a) => a.channel === "ALERT").map((a) => a.data)
+    beforeEach(() => {
+        ProjectionWindows.hide("pano")
+        h.canDraw = false
+        h.sent.length = 0
+    })
+    afterEach(() => {
+        h.canDraw = true
+        h.accelerationOff = false
+    })
+
+    it("a interface sabe o motivo", () => {
+        expect(ProjectionWindows.followEnvironment().cannotDraw).toBe("graphics")
+        h.accelerationOff = true
+        expect(ProjectionWindows.followEnvironment().cannotDraw).toBe("acceleration")
+        h.canDraw = true
+        expect(ProjectionWindows.followEnvironment().cannotDraw).toBeUndefined()
+    })
+
+    it("não liga, nem fica à espera, e diz por quê", () => {
+        expect(ProjectionControl.toggle("pano", config, true)).toBe(false)
+        expect([h.stack.length, ProjectionWindows.isActive("pano")]).toEqual([0, false])
+        expect(alerts()).toEqual(["projection.cannot_draw_graphics"])
+
+        h.accelerationOff = true
+        connect(1)
+        expect(ProjectionControl.toggle("pano", config, true)).toBe(false)
+        expect(ProjectionWindows.isWaiting("pano")).toBe(false)
+        expect(alerts()).toEqual(["projection.cannot_draw_graphics", "projection.cannot_draw_acceleration"])
+    })
+
+    it("ao abrir o FreeShow, não interrompe com um aviso", () => {
+        expect(ProjectionControl.toggle("pano", config, true, true)).toBe(false)
+        expect(alerts()).toEqual([])
+    })
+
+    it("pelas configurações, volta a como estava e diz por quê", async () => {
+        await ProjectionControl.start({ id: "pano", config })
+        expect(h.sent.find((a) => a.channel === "PROJECTION_REVERTED")?.data).toEqual({ id: "pano", config: null })
+        expect(lastState()).toEqual({ id: "pano", active: false })
+        expect(alerts()).toEqual(["projection.cannot_draw_graphics"])
+    })
+
+    it("se ela falha com os projetores ligados, a área de trabalho não aparece para o público, e o operador fica sabendo", () => {
+        h.canDraw = true
+        ProjectionWindows.followEnvironment()
+        ProjectionWindows.show("pano", config)
+        expect(projectors().every((a) => !!a)).toBe(true)
+        const windows = [...h.stack]
+
+        h.canDraw = false
+        h.sent.length = 0
+        ProjectionControl.pictureLost()
+        expect(h.stack).toEqual(windows)
+        expect(ProjectionWindows.isActive("pano")).toBe(true)
+        expect(alerts()).toEqual(["projection.picture_lost"])
+        expect(h.sent.find((a) => a.channel === "PROJECTION_DISPLAYS")?.data.cannotDraw).toBe("graphics")
+
+        // also not when something is adjusted
+        expect(ProjectionWindows.show("pano", { ...config, gamma: 1.8 })).toBe(true)
+        expect(h.stack).toEqual(windows)
+
+        ProjectionControl.toggle("pano", config, false)
+        expect([h.stack.length, ProjectionWindows.isActive("pano")]).toEqual([0, false])
+    })
+
+    it("se ela falha com os projetores desligados, só a interface fica sabendo", () => {
+        ProjectionWindows.followEnvironment()
+        ProjectionControl.pictureLost()
+        expect(h.sent.map((a) => a.channel)).toEqual(["PROJECTION_DISPLAYS"])
     })
 })
 
