@@ -9,6 +9,7 @@ import { OutputHelper } from "../OutputHelper"
 import { useOutputPanel } from "./OutputAlwaysOnTop"
 import { OutputPresenter } from "./OutputPresenter"
 import { OutputVisibility } from "./OutputVisibility"
+import { ProjectionControl } from "./ProjectionControl"
 import { RevertTimer } from "./projectionRevert"
 import { spanAgain } from "./outputSpan"
 import { lowestRefresh, outputIdOf, presentTargetsFor, windowedBounds } from "./projectionTargets"
@@ -137,7 +138,7 @@ export class ProjectionWindows {
         if (pattern) this.startPattern(outputId, pattern)
         else this.endPattern(outputId)
         this.sendConfigs(outputId)
-        OutputVisibility.sendProjectionState(outputId)
+        ProjectionControl.sendState(outputId)
     }
 
     static patternOnAir(outputId: string): ProjectionPatternId | null {
@@ -356,7 +357,7 @@ export class ProjectionWindows {
             this.confirm(outputId)
             this.endPattern(outputId)
         }
-        OutputVisibility.sendProjectionState(outputId)
+        ProjectionControl.sendState(outputId)
     }
 
     private static startPattern(outputId: string, pattern: ProjectionPatternId) {

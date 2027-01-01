@@ -81,7 +81,8 @@ vi.mock("../OutputHelper", () => ({ OutputHelper: h.helper }))
 vi.mock("./MediaLayers", () => ({ MediaLayers: { removeOutput: () => {} } }))
 vi.mock("./OutputAlwaysOnTop", () => ({ setOutputAlwaysOnTop: () => {}, useOutputPanel: () => false }))
 vi.mock("./OutputPresenter", () => ({ OutputPresenter: { isPresenting: () => h.isOn, stop: () => {} } }))
-vi.mock("./OutputVisibility", () => ({ OutputVisibility: { asShown: (output: any) => output, resolveOutputBounds: (output: any) => output.bounds, updateProjection: () => {} } }))
+vi.mock("./OutputVisibility", () => ({ OutputVisibility: { asShown: (output: any) => output, resolveOutputBounds: (output: any) => output.bounds } }))
+vi.mock("./ProjectionControl", () => ({ ProjectionControl: { update: () => {} } }))
 vi.mock("./ProjectionWindows", () => ({ ProjectionWindows: { isActive: () => h.isOn, targets: (id: string) => [`${id}#p1`, `${id}#p2`], refreshRate: () => 60 } }))
 
 import { OutputBounds } from "./OutputBounds"

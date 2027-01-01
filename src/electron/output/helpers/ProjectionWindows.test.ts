@@ -55,13 +55,14 @@ vi.mock("./RenderGroups", () => ({ RenderGroups: { rendererOf: () => "", setAlon
 
 import { OutputValues } from "./OutputValues"
 import { OutputVisibility } from "./OutputVisibility"
+import { ProjectionControl } from "./ProjectionControl"
 import { ProjectionWindows } from "./ProjectionWindows"
 
 const connect = (...ids: number[]) => (h.displays = ids.map((id) => ({ id, label: "ZH521", internal: id === 1, scaleFactor: 1, displayFrequency: 60, bounds: { x: id * 2000, y: 0, width: 1920, height: 1080 }, workArea: { x: id * 2000, y: 0, width: 1920, height: 1080 } })))
 const display = (id: number): DisplayInfo => ({ id: String(id), label: "ZH521", scaleFactor: 1, frequency: 60, bounds: { x: id * 2000, y: 0, width: 1920, height: 1080 } })
 const config = setScreen(setScreen(createProjection(), "p1", display(2)), "p2", display(3))
 
-const setValue = (projection: ProjectionConfig) => OutputVisibility.updateProjection("pano", { invisible: true, projection })
+const setValue = (projection: ProjectionConfig) => ProjectionControl.update("pano", { invisible: true, projection })
 const lastState = () => h.sent.filter((a) => a.channel === "OUTPUT_STATE").pop()?.data[0]
 
 const projectors = () => ["pano#p1", "pano#p2"].map((id) => ProjectionWindows.getWindow(id)!)
@@ -76,7 +77,7 @@ beforeEach(() => {
     h.operator = 1
     h.stack = []
     h.outputs = { pano: { window: new BrowserWindow({}) }, primary: { window: new BrowserWindow({}) } }
-    OutputVisibility["revisions"].clear() // it keeps the numbers for as long as the app runs
+    ProjectionControl["revisions"].clear() // it keeps the numbers for as long as the app runs
     ProjectionWindows.show("pano", config)
     h.sent.length = 0
 })
@@ -96,9 +97,9 @@ describe("mudanças com os projetores ligados", () => {
 
     it("com a pergunta, o projetor muda de tela", () => {
         const moved = setScreen(config, "p2", display(4))
-        OutputVisibility.tryProjection({ id: "pano", config: moved })
+        ProjectionControl.start({ id: "pano", config: moved })
         expect(lastState()).toEqual({ id: "pano", active: true, displays: { p1: "2", p2: "4" }, config: moved })
-        OutputVisibility.revertProjection("pano")
+        ProjectionControl.revert("pano")
         expect(lastState()).toEqual({ id: "pano", active: true, displays: { p1: "2", p2: "3" }, config })
     })
 })
@@ -196,7 +197,7 @@ describe("padrão de teste", () => {
         expect(h.toOutputs).toEqual([])
 
         ProjectionWindows.show("pano", config)
-        OutputVisibility.sendProjectionState("pano")
+        ProjectionControl.sendState("pano")
         expect(onAir()).toBeUndefined()
     })
 
@@ -233,19 +234,19 @@ describe("padrão de teste", () => {
         setValue(column)
         expect(onOutput()).toEqual({ pattern: "motion", config: column })
 
-        OutputVisibility.tryProjection({ id: "pano", config: setScreen(column, "p2", display(4)) })
-        OutputVisibility.revertProjection("pano")
+        ProjectionControl.start({ id: "pano", config: setScreen(column, "p2", display(4)) })
+        ProjectionControl.revert("pano")
         expect(onAir()).toBe("motion")
     })
 
     const ends: { [name: string]: () => void } = {
         "ao desligar os projetores": () => {
             ProjectionWindows.hide("pano")
-            OutputVisibility.sendProjectionState("pano")
+            ProjectionControl.sendState("pano")
         },
         "quando a pergunta sem resposta os desliga": () => {
             ProjectionWindows.hide("pano")
-            OutputVisibility.tryProjection({ id: "pano", config })
+            ProjectionControl.start({ id: "pano", config })
             ProjectionWindows.setPattern("pano", "white")
             expect(onAir()).toBe("white")
             vi.advanceTimersByTime(15_000)
@@ -255,9 +256,9 @@ describe("padrão de teste", () => {
             ProjectionWindows.syncDisplays()
         },
         "quando o sistema fecha as janelas": closeWindows,
-        "quando nenhum projetor tem mais tela": () => void OutputVisibility.tryProjection({ id: "pano", config: setScreen(setScreen(config, "p1", null), "p2", null) }),
-        "quando a saída deixa de ser panorâmica": () => OutputVisibility.updateProjection("pano", { invisible: true }),
-        "quando a saída é removida": () => OutputVisibility.updateProjection("pano", null)
+        "quando nenhum projetor tem mais tela": () => void ProjectionControl.start({ id: "pano", config: setScreen(setScreen(config, "p1", null), "p2", null) }),
+        "quando a saída deixa de ser panorâmica": () => ProjectionControl.update("pano", { invisible: true }),
+        "quando a saída é removida": () => ProjectionControl.update("pano", null)
     }
     for (const [name, end] of Object.entries(ends)) {
         it(`acaba ${name}, e ligar de novo mostra o conteúdo`, () => {
@@ -322,8 +323,8 @@ describe("telas que somem", () => {
         connect(1)
         ProjectionWindows.syncDisplays()
         connect(1, 2, 3)
-        OutputVisibility.tryProjection({ id: "pano", config })
-        OutputVisibility.revertProjection("pano")
+        ProjectionControl.start({ id: "pano", config })
+        ProjectionControl.revert("pano")
         expect(h.sent.find((a) => a.channel === "PROJECTION_REVERTED")?.data).toEqual({ id: "pano", config: null })
         expect(lastState()).toEqual({ id: "pano", active: false })
     })
@@ -381,7 +382,7 @@ describe("um projetor sem a tela dele, e os outros ligados", () => {
     it("a tela volta e a pergunta fica sem resposta: os ajustes feitos no meio tempo ficam", () => {
         setValue(adjusted)
         displays(1, 2, 3, 4)
-        OutputVisibility.tryProjection({ id: "pano", config: adjusted })
+        ProjectionControl.start({ id: "pano", config: adjusted })
         expect(lastState()).toEqual({ id: "pano", active: true, displays: { p1: "2", p2: "3" }, config: adjusted })
 
         vi.advanceTimersByTime(15_000)
@@ -392,7 +393,7 @@ describe("um projetor sem a tela dele, e os outros ligados", () => {
 
     it("com a pergunta, outro projetor pode trocar de tela", () => {
         const moved = setScreen(adjusted, "p1", display(4))
-        OutputVisibility.tryProjection({ id: "pano", config: moved })
+        ProjectionControl.start({ id: "pano", config: moved })
         expect(lastState()).toEqual({ id: "pano", active: true, displays: { p1: "4" }, config: moved })
 
         // P2 has its display back, but going back does not turn it on by itself
@@ -403,7 +404,7 @@ describe("um projetor sem a tela dele, e os outros ligados", () => {
 
     it("uma tentativa recusada também não o liga", () => {
         displays(1, 2, 3, 4)
-        OutputVisibility.tryProjection({ id: "pano", config: setScreen(config, "p2", display(1)) })
+        ProjectionControl.start({ id: "pano", config: setScreen(config, "p2", display(1)) })
         expect(h.sent.map((a) => a.channel)).toContain("ALERT")
         expect(lastState()).toEqual({ id: "pano", active: true, displays: { p1: "2" }, config })
     })
@@ -415,7 +416,7 @@ describe("pergunta depois de ligar ou de trocar as telas", () => {
 
     it("sem resposta em 15 s, desliga os projetores que estavam desligados", () => {
         ProjectionWindows.hide("pano")
-        OutputVisibility.tryProjection({ id: "pano", config })
+        ProjectionControl.start({ id: "pano", config })
         vi.advanceTimersByTime(14_999)
         expect(lastState()).toMatchObject({ active: true })
         expect(reverted()).toEqual([])
@@ -427,14 +428,14 @@ describe("pergunta depois de ligar ou de trocar as telas", () => {
     })
 
     it("sem resposta em 15 s, volta para as telas de antes", () => {
-        OutputVisibility.tryProjection({ id: "pano", config: moved })
+        ProjectionControl.start({ id: "pano", config: moved })
         vi.advanceTimersByTime(15_000)
         expect(reverted()).toEqual([{ id: "pano", config }])
         expect(lastState()).toEqual({ id: "pano", active: true, displays: { p1: "2", p2: "3" }, config })
     })
 
     it("depois de Manter, nada volta", () => {
-        OutputVisibility.tryProjection({ id: "pano", config: moved })
+        ProjectionControl.start({ id: "pano", config: moved })
         ProjectionWindows.confirm("pano")
         vi.advanceTimersByTime(60_000)
         expect(reverted()).toEqual([])
@@ -444,7 +445,7 @@ describe("pergunta depois de ligar ou de trocar as telas", () => {
     it("recusado: fecha a pergunta antes de mostrar o aviso", () => {
         ProjectionWindows.hide("pano")
         connect(1, 2)
-        OutputVisibility.tryProjection({ id: "pano", config })
+        ProjectionControl.start({ id: "pano", config })
         expect(h.sent).toEqual([
             { channel: "PROJECTION_REVERTED", data: { id: "pano", config: null } },
             { channel: "OUTPUT_STATE", data: [{ id: "pano", active: false }] },
@@ -457,7 +458,7 @@ describe("pergunta depois de ligar ou de trocar as telas", () => {
 
     it("recusado com os projetores ligados: ficam como estavam", () => {
         connect(1, 2, 3)
-        OutputVisibility.tryProjection({ id: "pano", config: moved })
+        ProjectionControl.start({ id: "pano", config: moved })
         expect(h.sent.map((a) => a.channel)).toEqual(["PROJECTION_REVERTED", "OUTPUT_STATE", "ALERT"])
         expect(reverted()).toEqual([{ id: "pano", config }])
         expect(lastState()).toEqual({ id: "pano", active: true, displays: { p1: "2", p2: "3" }, config })
@@ -472,7 +473,7 @@ describe("pergunta depois de ligar ou de trocar as telas", () => {
     }
     for (const [name, lose] of Object.entries(losses)) {
         it(`${name} durante a pergunta: nada liga nem desliga sozinho depois`, () => {
-            OutputVisibility.tryProjection({ id: "pano", config: moved })
+            ProjectionControl.start({ id: "pano", config: moved })
             lose()
             expect(lastState()).toEqual({ id: "pano", active: false })
             expect(ProjectionWindows.isUnconfirmed("pano")).toBe(false)
@@ -487,7 +488,7 @@ describe("pergunta depois de ligar ou de trocar as telas", () => {
     }
 
     it("com um projetor ainda ligado, a pergunta continua", () => {
-        OutputVisibility.tryProjection({ id: "pano", config: moved })
+        ProjectionControl.start({ id: "pano", config: moved })
         projectors()[0].destroy()
         vi.advanceTimersByTime(15_000)
         expect(reverted()).toEqual([{ id: "pano", config }])
@@ -515,17 +516,17 @@ describe("sem a página da saída, que o sistema também fecha", () => {
                 await Promise.resolve()
                 h.outputs[created.id] = { window: new BrowserWindow({}) }
             })
-            await OutputVisibility.tryProjection({ id: "pano", config, output })
+            await ProjectionControl.start({ id: "pano", config, output })
             expect(h.createOutput.mock.calls).toEqual([[{ ...output, id: "pano" }]])
             expect(lastState()).toEqual({ id: "pano", active: true, displays: { p1: "2", p2: "3" }, config })
 
-            OutputVisibility.revertProjection("pano")
+            ProjectionControl.revert("pano")
             expect(lastState()).toEqual({ id: "pano", active: false })
         })
 
         it(`${name}, e não foi possível criar: recusa, sem dizer que está ligado`, async () => {
             lose()
-            await OutputVisibility.tryProjection({ id: "pano", config, output })
+            await ProjectionControl.start({ id: "pano", config, output })
             expect(h.createOutput).toHaveBeenCalledTimes(1)
             expect(h.sent).toEqual([
                 { channel: "PROJECTION_REVERTED", data: { id: "pano", config: null } },
@@ -545,7 +546,7 @@ describe("sem a página da saída, que o sistema também fecha", () => {
     })
 
     it("com a página no lugar, não cria outra", async () => {
-        await OutputVisibility.tryProjection({ id: "pano", config, output })
+        await ProjectionControl.start({ id: "pano", config, output })
         expect(h.createOutput).not.toHaveBeenCalled()
         expect(lastState()).toMatchObject({ active: true })
     })
@@ -599,12 +600,12 @@ describe("número do último ajuste recebido", () => {
         delete h.outputs.pano
         set(wider, 10)
         h.outputs.pano = { window: new BrowserWindow({}) }
-        await OutputVisibility.tryProjection({ id: "pano", config })
+        await ProjectionControl.start({ id: "pano", config })
         expect(lastState()).toMatchObject({ active: true, revision: 10 })
     })
 
     it("a pergunta também leva o seu", () => {
-        OutputVisibility.tryProjection({ id: "pano", config: setScreen(config, "p2", display(4)), revision: 11 })
+        ProjectionControl.start({ id: "pano", config: setScreen(config, "p2", display(4)), revision: 11 })
         expect(lastState()).toMatchObject({ displays: { p1: "2", p2: "4" }, revision: 11 })
     })
 })
@@ -630,7 +631,7 @@ describe("saída comum sobre várias telas (macOS)", () => {
         h.boundsChanged.mockReset()
         // as OutputLifecycle: closes the window, and makes it again as asked
         h.createOutput.mockImplementation(async (output: any, isShownNext: boolean) => {
-            if (h.outputs[output.id]) OutputVisibility.updateProjection(output.id, output, isShownNext)
+            if (h.outputs[output.id]) ProjectionControl.update(output.id, output, isShownNext)
             h.outputs[output.id]?.window.destroy()
             h.outputs[output.id] = { window: new BrowserWindow(output.bounds), invisible: output.invisible, span: output.projection?.layout === "span" }
         })

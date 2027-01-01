@@ -3,17 +3,15 @@ import { screen } from "electron"
 import { isMac, mainWindow, toApp } from "../.."
 import { MAIN, OUTPUT } from "../../../types/Channels"
 import type { Output, OutputState } from "../../../types/Output"
-import type { ProjectionConfig } from "../../../types/Projection"
 import { wait } from "../../utils/helpers"
 import { OutputHelper } from "../OutputHelper"
 import { setOutputAlwaysOnTop } from "./OutputAlwaysOnTop"
 import { OutputBounds } from "./OutputBounds"
 import { isSpan, spanDisplays } from "./outputSpan"
+import { ProjectionControl } from "./ProjectionControl"
 import { ProjectionWindows } from "./ProjectionWindows"
 
 export class OutputVisibility {
-    // of the last settings the interface sent for each panoramic output
-    private static revisions = new Map<string, number>()
     // outputs whose window is being made again, because they now cover more or fewer displays
     private static changing = new Map<string, Promise<void>>()
 
@@ -25,7 +23,7 @@ export class OutputVisibility {
         const asked = data.outputs.map((a) => this.asShown(a))
         // presenting again turns on what is not on a screen, and leaves the rest alone
         const kept = data.resume ? asked.filter((a) => this.staysOn(a)) : []
-        kept.forEach(({ id }) => newStates.push(this.stateOf(id, true)))
+        kept.forEach(({ id }) => newStates.push(ProjectionControl.stateOf(id, true)))
         const outputs = asked.filter((a) => !kept.includes(a))
 
         // list order decides stacking; offscreen outputs are created first (awaited) so displayed ones can join their render
@@ -39,7 +37,7 @@ export class OutputVisibility {
         outputs.forEach((output) => {
             const autoPosition = output.boundsLocked ? false : data.autoPosition
             const newState = OutputVisibility.toggleOutput(output, data.state, data.autoStartup, autoPosition, data.force)
-            newStates.push(this.stateOf(output.id, newState))
+            newStates.push(ProjectionControl.stateOf(output.id, newState))
         })
         if (data.state) ProjectionWindows.raise()
 
@@ -76,7 +74,7 @@ export class OutputVisibility {
             if (!wasOn) return
 
             const active = isReady && this.toggleOutput(output as Output & { id: string }, true, false, false, true)
-            toApp(OUTPUT, { channel: "OUTPUT_STATE", data: [this.stateOf(data.id, active)] })
+            toApp(OUTPUT, { channel: "OUTPUT_STATE", data: [ProjectionControl.stateOf(data.id, active)] })
         })
     }
 
@@ -110,7 +108,7 @@ export class OutputVisibility {
     }
 
     /** the system can close it while the output stays registered, as when quitting is cancelled */
-    private static hasWindow(id: string): boolean {
+    static hasWindow(id: string): boolean {
         const window = OutputHelper.getOutput(id)?.window
         return !!window && !window.isDestroyed()
     }
@@ -130,7 +128,7 @@ export class OutputVisibility {
             // capture-only: render at the configured resolution (DPI-corrected)
             OutputBounds.updateBounds({ id: output.id, bounds: output.bounds })
             // a panoramic output is seen through its projectors, not through its own window
-            if (output.projection?.enabled) return this.toggleProjection(output.id, output.projection, state, autoStartup)
+            if (output.projection?.enabled) return ProjectionControl.toggle(output.id, output.projection, state, autoStartup)
             return "invisible"
         }
 
@@ -157,68 +155,6 @@ export class OutputVisibility {
             if (state === true && !autoStartup) toApp(MAIN, { channel: "ALERT", data: { message: "error.display", outputId: output.id } })
             return false
         }
-    }
-
-    private static toggleProjection(id: string, config: ProjectionConfig, state: boolean, autoStartup?: boolean): boolean {
-        if (!state) {
-            ProjectionWindows.hide(id)
-            return false
-        }
-
-        if (ProjectionWindows.show(id, config)) return true
-
-        // one that lost all its projectors while on is off from here, as the button says
-        ProjectionWindows.hide(id)
-        if (!autoStartup) toApp(MAIN, { channel: "ALERT", data: "projection.error_displays" })
-        return false
-    }
-
-    /** a projection that is on takes its new settings, or turns off without them; the on/off button follows, unless it is `isShownNext` another way */
-    static updateProjection(id: string, output: { invisible?: boolean; projection?: ProjectionConfig } | null, isShownNext = false) {
-        if (!ProjectionWindows.isActive(id)) return
-
-        if (output?.invisible && output.projection?.enabled) ProjectionWindows.update(id, output.projection)
-        else ProjectionWindows.hide(id)
-        if (!isShownNext) this.sendProjectionState(id)
-    }
-
-    /** from the settings: the projectors go back to how they were unless the operator confirms the picture */
-    static async tryProjection({ id, config, output, revision }: { id: string; config: ProjectionConfig; output?: Output; revision?: number }) {
-        this.noteRevision(id, revision)
-
-        // without the page of the output, the projectors would be on and black
-        if (!this.hasWindow(id) && output) await OutputHelper.Lifecycle.createOutput({ ...output, id })
-
-        if (this.hasWindow(id) && ProjectionWindows.tryOut(id, config, () => this.revertProjection(id))) {
-            this.sendProjectionState(id)
-            return
-        }
-
-        this.revertProjection(id)
-        toApp(MAIN, { channel: "ALERT", data: "projection.error_displays" })
-    }
-
-    static revertProjection(id: string) {
-        const config = ProjectionWindows.revert(id)
-        toApp(OUTPUT, { channel: "PROJECTION_REVERTED", data: { id, config } })
-        this.sendProjectionState(id)
-    }
-
-    static sendProjectionState(id: string) {
-        toApp(OUTPUT, { channel: "OUTPUT_STATE", data: [this.stateOf(id, ProjectionWindows.hasWindows(id))] })
-    }
-
-    /** every state from here on says so: one that is still on its way to the interface is about older settings */
-    static noteRevision(id: string, revision: number | undefined) {
-        if (revision !== undefined) this.revisions.set(id, revision)
-    }
-
-    private static stateOf(id: string, active: OutputState["active"]): OutputState {
-        const config = ProjectionWindows.configInUse(id)
-        const inUse = config ? { displays: ProjectionWindows.displaysInUse(id), config } : {}
-        const revision = this.revisions.get(id)
-        const pattern = ProjectionWindows.patternOnAir(id)
-        return { id, active, ...inUse, ...(revision === undefined ? {} : { revision }), ...(pattern && { pattern }) }
     }
 
     static resolveOutputBounds(output: Partial<Output> & { bounds: Rectangle; boundsLocked?: boolean; screen?: string | null }, autoPosition = false): Rectangle {

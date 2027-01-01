@@ -6,7 +6,7 @@ import { OutputHelper } from "../OutputHelper"
 import type { Output } from "../../../types/Output"
 import type { ProjectionConfig } from "../../../types/Projection"
 import { setOutputAlwaysOnTop } from "./OutputAlwaysOnTop"
-import { OutputVisibility } from "./OutputVisibility"
+import { ProjectionControl } from "./ProjectionControl"
 
 // SET_VALUE handles only values that can change on a LIVE window. Keys that affect window creation
 // (transparent/invisible) or the window's offscreen (OSR) mode (the persistent ndi/webrtc/rtmp/blackmagic
@@ -44,14 +44,14 @@ const setValues = {
     },
     // only for projectors that are on; the on/off button sends the settings along
     projection: (value: ProjectionConfig | undefined, _window: BrowserWindow, id: string, output: OutputWindow) => {
-        OutputVisibility.updateProjection(id, { invisible: output.invisible, projection: value })
+        ProjectionControl.update(id, { invisible: output.invisible, projection: value })
     }
 }
 
 export class OutputValues {
     static updateValue({ id, key, value, revision }: { id: string; key: string; value: any; revision?: number }) {
         // also when it is ignored: the interface waits for an answer to the last one
-        if (key === "projection") OutputVisibility.noteRevision(id, revision)
+        if (key === "projection") ProjectionControl.noteRevision(id, revision)
 
         const output = OutputHelper.getOutput(id)
         if (!output) return

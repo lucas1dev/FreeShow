@@ -24,6 +24,7 @@ import { setOutputAlwaysOnTop, useOutputPanel } from "./OutputAlwaysOnTop"
 import { OutputPresenter } from "./OutputPresenter"
 import { isSpan } from "./outputSpan"
 import { OutputVisibility } from "./OutputVisibility"
+import { ProjectionControl } from "./ProjectionControl"
 import { ProjectionWindows } from "./ProjectionWindows"
 import { RenderGroups } from "./RenderGroups"
 
@@ -1582,7 +1583,7 @@ export class OutputLifecycle {
         if (classmates.length && !this.closingAllOutputs) this.fitClass(classmates[0])
 
         // projectors that are on stay on while the output is made again, showing its last frame
-        OutputVisibility.updateProjection(id, reopen, isShownNext)
+        ProjectionControl.update(id, reopen, isShownNext)
         OutputPresenter.stop(id)
         MediaLayers.removeOutput(id)
         CaptureHelper.Lifecycle.stopCapture(id)

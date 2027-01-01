@@ -15,6 +15,7 @@ import { OutputVisibility } from "./helpers/OutputVisibility"
 import { PreviewStream } from "../capture/PreviewStream"
 import { OutputRecording } from "../streaming/OutputRecording"
 import { MediaLayers } from "./helpers/MediaLayers"
+import { ProjectionControl } from "./helpers/ProjectionControl"
 import { ProjectionWindows } from "./helpers/ProjectionWindows"
 import type { Output as OutputData } from "./Output"
 import { RenderGroups } from "./helpers/RenderGroups"
@@ -49,10 +50,10 @@ export class OutputHelper {
             // PREVIEW_BOUNDS: (data) => OutputHelper.Bounds.setPreviewBounds(data),
 
             // from the panoramic output settings; the on/off button uses TOGGLE_OUTPUTS and asks nothing
-            PROJECTION_START: (data: { id: string; config: ProjectionConfig; output?: Output; revision?: number }) => OutputHelper.Visibility.tryProjection(data),
+            PROJECTION_START: (data: { id: string; config: ProjectionConfig; output?: Output; revision?: number }) => ProjectionControl.start(data),
             PROJECTION_CONFIRM: (data: { id: string }) => ProjectionWindows.confirm(data.id),
             PROJECTION_REVERT: (data: { id: string }) => {
-                if (ProjectionWindows.isUnconfirmed(data.id)) OutputHelper.Visibility.revertProjection(data.id)
+                if (ProjectionWindows.isUnconfirmed(data.id)) ProjectionControl.revert(data.id)
             },
             PROJECTION_UNBLENDED: (data: { id: string; active: boolean }) => ProjectionWindows.showUnblended(data.id, data.active),
             PROJECTION_PATTERN: (data: { id: string; pattern: ProjectionPatternId | null }) => ProjectionWindows.setPattern(data.id, data.pattern),
