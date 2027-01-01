@@ -24,6 +24,7 @@ import type { AiSuggestion } from "./../types/ai/Ai"
 import type { AiSettings } from "./../types/ai/AiSettings"
 import type { Outputs, OutputState, RtmpStatus, StreamStats, SyncedOutputs } from "./../types/Output"
 import type { ProjectionEnvironment } from "./../types/Projection"
+import type { SavedOutput } from "./../types/savedOutputs"
 import type { DrawerTabIds } from "./../types/Tabs"
 import type { AudioData } from "./audio/audioPlayer"
 import type { WebsiteAction } from "./components/helpers/websiteControls"
@@ -143,7 +144,7 @@ export const outputDisplay: Writable<boolean> = writable(false)
 export const outputState: Writable<OutputState[]> = writable([])
 export const presentationStopped: Writable<boolean> = writable(false) // the outputs are on, with only their background
 export const standbyOutputs: Writable<{ [key: string]: boolean }> = writable({}) // the ones that show only their background
-export const projectionDisplays: Writable<ProjectionEnvironment | null> = writable(null) // null until the settings of a panoramic output ask for them
+export const projectionDisplays: Writable<ProjectionEnvironment | null> = writable(null) // null until there is a panoramic output
 export const allowPanoramic: Writable<boolean> = writable(false) // for the output being created; not in popupData, which the popup before can clear late
 export const showProjectionSeams: Writable<boolean> = writable(true) // over the previews in the settings only
 export const currentOutputSettings: Writable<string | null> = writable(null)
@@ -390,6 +391,7 @@ export const styles: Writable<{ [key: string]: Styles }> = writable({}) // {}
 
 // OUTPUTS
 export const outputs: Writable<Outputs> = writable({}) // {default}
+export const savedOutputs: Writable<SavedOutput[]> = writable([]) // []
 export const syncedOutputs: Writable<SyncedOutputs> = writable({}) // {}
 // outputs with a running capture; their previews draw the captured frame
 export const capturedOutputs: Writable<{ [id: string]: boolean }> = writable({})

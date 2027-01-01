@@ -76,6 +76,7 @@ import RegexManager from "../components/main/popups/RegexManager.svelte"
 import Rename from "../components/main/popups/Rename.svelte"
 import ResetAll from "../components/main/popups/ResetAll.svelte"
 import Restore from "../components/main/popups/Restore.svelte"
+import SavedOutputs from "../components/main/popups/SavedOutputs.svelte"
 import SelectOverlay from "../components/main/popups/SelectOverlay.svelte"
 import SelectShow from "../components/main/popups/SelectShow.svelte"
 import SelectStageLayout from "../components/main/popups/SelectStageLayout.svelte"
@@ -153,6 +154,7 @@ export const popups: { [key in Popups]: ComponentType } = {
     change_output_values: ChangeOutputValues,
     output_selector: OutputSelector,
     confirm_projection: ConfirmProjection,
+    saved_outputs: SavedOutputs,
     set_time: SetTime,
     assign_shortcut: SlideShortcut,
     dynamic_values: DynamicValues,

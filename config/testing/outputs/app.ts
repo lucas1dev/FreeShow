@@ -23,7 +23,7 @@ export class App {
         private env: { [key: string]: string }
     ) {}
 
-    static async launch(seeds: OutputSeed[], styles: object = {}, env: { [key: string]: string } = {}) {
+    static async launch(seeds: OutputSeed[], styles: object = {}, env: { [key: string]: string } = {}, settings: object = {}) {
         const [store, data, chromium] = Array.from({ length: 3 }, () => tmp.dirSync({ unsafeCleanup: true }))
         const dirs = { store, data, chromium }
         const port = await freePort()
@@ -49,7 +49,7 @@ export class App {
             ])
         )
         fs.writeFileSync(path.join(store.name, "config.json"), JSON.stringify({ loaded: true, dataPath: data.name }))
-        fs.writeFileSync(path.join(store.name, "settings.json"), JSON.stringify({ initialized: true, alertUpdates: false, language: "en", outputs, ports: { remote: 5510, stage: 5511, companion: port - 1 }, serverData: { companion: { enabled: true } } }))
+        fs.writeFileSync(path.join(store.name, "settings.json"), JSON.stringify({ initialized: true, alertUpdates: false, language: "en", outputs, ports: { remote: 5510, stage: 5511, companion: port - 1 }, serverData: { companion: { enabled: true } }, ...settings }))
         fs.writeFileSync(path.join(store.name, "settings_synced.json"), JSON.stringify({ styles }))
 
         const instance = new App(await App.start(dirs, env), port, dirs, env)
@@ -93,6 +93,11 @@ export class App {
         const response = await fetch(`http://127.0.0.1:${this.port}/`, { method: "POST", headers: { "Content-Type": "application/json", Connection: "close" }, body: JSON.stringify({ action, ...data }) })
         if (response.status === 204) return null
         return (await response.json()).data
+    }
+
+    /** as they are on the disk */
+    settings(): any {
+        return JSON.parse(fs.readFileSync(path.join(this.dirs.store.name, "settings.json"), "utf8"))
     }
 
     // exits without the quit flow, which can wait on prompts

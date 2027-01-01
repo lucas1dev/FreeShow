@@ -1,8 +1,9 @@
 <script lang="ts">
     import SmartSettings from "../../ai/components/settings/SmartSettings.svelte"
-    import { currentOutputSettings, dictionary, outputs, settingsTab } from "../../stores"
+    import { activePopup, currentOutputSettings, dictionary, outputs, savedOutputs, settingsTab } from "../../stores"
     import { translateText } from "../../utils/language"
     import Icon from "../helpers/Icon.svelte"
+    import { savedState } from "../helpers/savedOutputs"
     import MaterialButton from "../inputs/MaterialButton.svelte"
     import Tip from "../main/Tip.svelte"
     import AudioGeneral from "./tabs/AudioGeneral.svelte"
@@ -47,6 +48,13 @@
 
     // its preview needs the width
     $: isPanoramicOutput = tabId === "display_settings" && !showGlobalOutputOptions && !!$outputs[$currentOutputSettings || ""]?.projection?.enabled
+
+    $: savedLabel = getSavedLabel(savedState($outputs[$currentOutputSettings || ""], $savedOutputs), $dictionary)
+    function getSavedLabel({ entry, isChanged }: ReturnType<typeof savedState>, _updater: any) {
+        if (!entry) return translateText("saved_outputs.button")
+        const { name, projection } = entry.setup
+        return translateText(projection?.enabled ? "saved_outputs.venue" : "saved_outputs.saved_as", null, [isChanged ? translateText("saved_outputs.changed", null, [name]) : name])
+    }
 </script>
 
 <main style={isPanoramicOutput ? "--padding: 30px;" : ""}>
@@ -69,6 +77,9 @@
             {:else if tabId === "theme"}
                 <ThemeButtons />
             {:else if tabId === "display_settings"}
+                {#if !showGlobalOutputOptions}
+                    <MaterialButton variant="outlined" icon="save" title="saved_outputs.title" small on:click={() => activePopup.set("saved_outputs")}>{savedLabel}</MaterialButton>
+                {/if}
                 <MaterialButton title="create_show.more_options" on:click={() => (showGlobalOutputOptions = !showGlobalOutputOptions)}>
                     <Icon id="options" white={!showGlobalOutputOptions} />
                 </MaterialButton>

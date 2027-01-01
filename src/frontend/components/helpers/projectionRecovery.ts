@@ -19,6 +19,13 @@ export async function findProjectors() {
     projectionDisplays.set((await requestMain(Main.PROJECTION_DISPLAYS)) || null)
 }
 
+/** for settings that are not in an output yet */
+export async function findDisplays(config: ProjectionConfig): Promise<ProjectionConfig> {
+    if (!get(projectionDisplays)) await findProjectors()
+    const environment = get(projectionDisplays)
+    return environment ? rebindDisplays(config, environment.displays, environment.operatorDisplayId) : config
+}
+
 /** From now on, each projector has the display it was set up with, whatever id the system gives to it now. Once, in the main window */
 export function keepDisplaysFound() {
     let previous: DisplayInfo[] = []

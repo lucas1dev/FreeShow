@@ -1298,6 +1298,7 @@ const duplicateActions = {
     output: (data: any) => {
         data.forEach(({ id }) => {
             const output = clone(get(outputs)[id])
+            delete output.savedId
             id = uid()
             history({ id: "UPDATE", newData: { data: output, replace: { name: output.name + " 2" } }, oldData: { id }, location: { page: "settings", id: "settings_output" } })
         })

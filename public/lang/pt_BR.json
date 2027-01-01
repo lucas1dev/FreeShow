@@ -470,6 +470,7 @@
         "outro": "Outro"
     },
     "popup": {
+        "saved_outputs": "Saídas salvas",
         "show": "Novo Show",
         "select_show": "Selecione um show",
         "select_template": "Selecionar modelo",
@@ -1936,5 +1937,33 @@
         "going_back": "Voltando em $1 s",
         "go_back": "Voltar agora",
         "keep": "Manter"
+    },
+    "saved_outputs": {
+        "title": "Saídas salvas",
+        "empty": "Nada salvo ainda. Salve a saída aberta para poder fechar e abrir de novo quando quiser.",
+        "button": "Saídas salvas",
+        "saved_as": "Salva: $1",
+        "venue": "Local: $1",
+        "changed": "$1 (alterada)",
+        "open": "Abrir",
+        "is_open": "Aberta agora",
+        "duplicate": "Duplicar",
+        "delete": "Excluir",
+        "save": "Salvar $1",
+        "save_as": "Salvar como nova",
+        "save_close": "Salvar e fechar",
+        "name": "Nome da saída salva",
+        "closed": "$1 foi fechada. Abra de novo em Saídas salvas.",
+        "not_saved": "As mudanças de $1 não foram salvas e serão perdidas.",
+        "turns_off": "$1 está ligada e vai desligar.",
+        "confirm_open": "Abrir $1 mesmo assim?",
+        "confirm_delete": "Excluir $1 das saídas salvas?",
+        "stays_open": "A saída que está aberta continua aberta.",
+        "projectors": "$1 projetores",
+        "mesh": "malha $1",
+        "recognize": "Reconhecer o local pelas telas",
+        "recognize_hint": "Ao ligar as mesmas telas, o FreeShow abre a saída salva daquele local.",
+        "venue_opened": "Local reconhecido pelas telas: $1.",
+        "venue_fits": "$1 foi salva para as telas conectadas. Abra em Saídas salvas."
     }
 }

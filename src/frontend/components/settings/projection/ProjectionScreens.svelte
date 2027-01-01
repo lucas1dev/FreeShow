@@ -155,7 +155,7 @@
 
 <InputRow style="margin-top: 15px;">
     <MaterialDropdown label="projection.on_lost" value={projection.onLost} options={lossOptions} on:change={(e) => saveProjection(outputId, { ...projection, onLost: e.detail })} />
-    <MaterialToggleSwitch label="projection.reconnect" checked={reconnects(projection)} on:change={(e) => saveProjection(outputId, { ...projection, reconnect: e.detail })} />
+    <MaterialToggleSwitch label="projection.reconnect" checked={reconnects(projection)} on:change={(e) => saveProjection(outputId, { ...projection, reconnect: e.detail ? undefined : false })} />
 </InputRow>
 
 <UnappliedNotice {outputId} {projection} />

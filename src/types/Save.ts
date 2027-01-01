@@ -67,6 +67,7 @@ export type SaveListSettings =
     | "mediaOptions"
     | "openedFolders"
     | "outputs"
+    | "savedOutputs"
     | "sorted"
     | "outLocked"
     | "ports"

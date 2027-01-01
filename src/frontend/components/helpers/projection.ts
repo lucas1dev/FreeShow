@@ -192,9 +192,11 @@ export function storeProjection(outputId: string, config: ProjectionConfig, isUn
         a[outputId].projection = config
         return a
     })
-    if (!isUnsaved) return
+    if (isUnsaved) markOutputsUnsaved()
+}
 
-    // save.ts does not watch the outputs: without this, closing the app would lose the change without a word
+/** save.ts does not watch the outputs: without this, closing the app would lose the change without a word */
+export function markOutputsUnsaved() {
     hasUnsavedProjection = true
     saved.set(false)
 }

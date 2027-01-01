@@ -83,6 +83,7 @@ import {
     serverData,
     showRecentlyUsedProjects,
     slidesOptions,
+    savedOutputs,
     sorted,
     special,
     splitLines,
@@ -357,6 +358,7 @@ const updateList: { [key in SaveListSettings | SaveListSyncedSettings]: any } = 
         // RTMP check
         if (Object.values(v).some((out: any) => out.enabled && out.rtmp)) checkFFmpeg()
     },
+    savedOutputs: (v: any) => savedOutputs.set(v || []),
     sorted: (v: any) => sorted.set(v),
     styles: (v: any) => {
         // convert settings (<= v1.5.7)

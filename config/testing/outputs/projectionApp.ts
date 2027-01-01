@@ -80,6 +80,32 @@ export function inFirstProjector(code: string): Promise<any> {
     }, code)
 }
 
+type Place = "left" | "right"
+
+/**
+ * From now on Electron has these displays, besides the real ones: the place of each one, and the id that the system gave to it.
+ * They are parts of the real one, so what is on them can be seen
+ */
+export function connectDisplays(app: App, displays: { [place in Place]?: number }, label = "ZH521") {
+    return app.app.evaluate(
+        ({ screen }, { displays, label }) => {
+            const known = globalThis as any
+            known.realDisplays ||= screen.getAllDisplays()
+            const primary = screen.getPrimaryDisplay()
+            const { workArea, scaleFactor } = primary
+            const [width, height] = [Math.round(1920 / scaleFactor), Math.round(1080 / scaleFactor)]
+            const made = Object.entries(displays).map(([place, id]) => {
+                const bounds = { x: place === "left" ? workArea.x : workArea.x + workArea.width - width, y: workArea.y + workArea.height - height, width, height }
+                return { ...primary, id, label, internal: false, bounds, workArea: bounds }
+            })
+            const before = screen.getAllDisplays().length
+            screen.getAllDisplays = () => [...known.realDisplays, ...made] as any
+            screen.emit(made.length + known.realDisplays.length < before ? "display-removed" : "display-added")
+        },
+        { displays, label }
+    )
+}
+
 /** id of the window that renders the whole canvas */
 export function offscreenWindow(): Promise<number | undefined> {
     return app!.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((window) => window.webContents.isOffscreen())?.id)

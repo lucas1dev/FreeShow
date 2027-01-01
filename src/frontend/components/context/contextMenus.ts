@@ -91,6 +91,7 @@ export const contextMenuItems: { [key: string]: ContextMenuItem } = {
     force_output: { label: "context.force_outputs", icon: "outputs" },
     align_with_screen: { label: "context.align_with_screen", icon: "resize" },
     choose_screen: { label: "popup.choose_screen", icon: "screen" },
+    save_close_output: { label: "saved_outputs.save_close", icon: "save", iconColor: "var(--secondary)" },
     toggle_output: { label: "context.toggle_output", icon: "outputs" },
     move_to_front: { label: "context.move_to_front", icon: "toFront" },
     hide_from_preview: { label: "context.hide_from_preview", icon: "hide" },
@@ -438,8 +439,8 @@ export const contextMenuLayouts: { [key: string]: string[] } = {
     style: ["GROUP_rename_only", "duplicate", "delete", "SEPARATOR", "reset"], // "GROUP_rename"
     profile_tab: ["GROUP_rename_recolor", "duplicate", "delete", "SEPARATOR", "reset"], // "GROUP_rename_color"
     profile_tab_admin: [],
-    output_screen: ["GROUP_rename_recolor", "duplicate", "delete"], // , "SEPARATOR", "reset" // "GROUP_rename_color"
-    output_screen_stage: ["GROUP_rename_recolor", "duplicate", "delete"], // , "SEPARATOR", "reset" // "GROUP_rename_color"
+    output_screen: ["GROUP_rename_recolor", "duplicate", "SEPARATOR", "save_close_output", "delete"], // , "SEPARATOR", "reset" // "GROUP_rename_color"
+    output_screen_stage: ["GROUP_rename_recolor", "duplicate", "SEPARATOR", "save_close_output", "delete"], // , "SEPARATOR", "reset" // "GROUP_rename_color"
     audio_channel: ["GROUP_rename_recolor", "delete"],
     audio_channel_main: ["GROUP_rename_only"],
     audio_channel_mixer: ["reset"],

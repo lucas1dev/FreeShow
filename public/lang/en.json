@@ -482,6 +482,7 @@
         "outro": "Outro"
     },
     "popup": {
+        "saved_outputs": "Saved outputs",
         "show": "New show",
         "select_show": "Select show",
         "select_template": "Select template",
@@ -2003,5 +2004,33 @@
         "going_back": "Going back in $1 s",
         "go_back": "Go back now",
         "keep": "Keep"
+    },
+    "saved_outputs": {
+        "title": "Saved outputs",
+        "empty": "Nothing saved yet. Save the open output to close it, and open it again whenever you want.",
+        "button": "Saved outputs",
+        "saved_as": "Saved: $1",
+        "venue": "Venue: $1",
+        "changed": "$1 (changed)",
+        "open": "Open",
+        "is_open": "Open now",
+        "duplicate": "Duplicate",
+        "delete": "Delete",
+        "save": "Save $1",
+        "save_as": "Save as new",
+        "save_close": "Save and close",
+        "name": "Name of the saved output",
+        "closed": "$1 was closed. Open it again in Saved outputs.",
+        "not_saved": "The changes in $1 were not saved and will be lost.",
+        "turns_off": "$1 is on and will turn off.",
+        "confirm_open": "Open $1 anyway?",
+        "confirm_delete": "Delete $1 from the saved outputs?",
+        "stays_open": "The output that is open stays open.",
+        "projectors": "$1 projectors",
+        "mesh": "$1 mesh",
+        "recognize": "Recognize the venue by the screens",
+        "recognize_hint": "When the same screens are connected, FreeShow opens the output saved for that venue.",
+        "venue_opened": "Venue recognized by the screens: $1.",
+        "venue_fits": "$1 was saved for the screens that are connected. Open it in Saved outputs."
     }
 }

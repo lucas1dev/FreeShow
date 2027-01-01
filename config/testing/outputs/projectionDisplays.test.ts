@@ -5,30 +5,10 @@
 
 import { expect, test } from "@playwright/test"
 import { createProjection, setScreen, type ProjectionConfig } from "../../../src/types/Projection"
-import { waitFor, type App } from "./app"
-import { blended, closeApp, gray, launch, mainPage, offscreenWindow, projectorsMatch, readProjectors, settingsControls, styles, windowCount } from "./projectionApp"
+import { waitFor } from "./app"
+import { blended, closeApp, connectDisplays, gray, launch, mainPage, offscreenWindow, projectorsMatch, readProjectors, settingsControls, styles, windowCount } from "./projectionApp"
 
 test.afterEach(closeApp)
-
-type Place = "left" | "right"
-
-/** from now on Electron has these displays, besides the real ones: the place of each one, and the id that the system gave to it */
-function connect(app: App, displays: { [place in Place]?: number }) {
-    return app.app.evaluate(({ screen }, displays) => {
-        const known = globalThis as any
-        known.realDisplays ||= screen.getAllDisplays()
-        const primary = screen.getPrimaryDisplay()
-        const { workArea, scaleFactor } = primary
-        const [width, height] = [Math.round(1920 / scaleFactor), Math.round(1080 / scaleFactor)]
-        const made = Object.entries(displays).map(([place, id]) => {
-            const bounds = { x: place === "left" ? workArea.x : workArea.x + workArea.width - width, y: workArea.y + workArea.height - height, width, height }
-            return { ...primary, id, label: "ZH521", internal: false, bounds, workArea: bounds }
-        })
-        const before = screen.getAllDisplays().length
-        screen.getAllDisplays = () => [...known.realDisplays, ...made] as any
-        screen.emit(made.length + known.realDisplays.length < before ? "display-removed" : "display-added")
-    }, displays)
-}
 
 test("a projector that loses its display does not hold back the other one, and is on again when it is back", async () => {
     test.setTimeout(170_000)
@@ -68,7 +48,7 @@ test("a projector that loses its display does not hold back the other one, and i
     const withGamma = (gamma: number): ProjectionConfig => ({ ...projection, gamma })
     const rightHalf = "P2 disconnected The right half has no picture."
 
-    await connect(app, { left: 21, right: 22 })
+    await connectDisplays(app, { left: 21, right: 22 })
     await main.locator('button[data-title^="Settings"]').click()
     await button("Outputs").first().click()
     await main.waitForTimeout(1_500) // a new display is only looked at after a second
@@ -81,7 +61,7 @@ test("a projector that loses its display does not hold back the other one, and i
     const windowsWhenOn = await windowCount()
 
     await test.step("its display goes away: every step and the panel say so, and the preview shows what is dark", async () => {
-        await connect(app, { left: 21 })
+        await connectDisplays(app, { left: 21 })
         await expect(toast).toContainText("P2 disconnected. The right half has no picture.")
         for (const name of ["Geometry", "Blending", "Verification", "Screens"]) {
             await step(name).click()
@@ -137,7 +117,7 @@ test("a projector that loses its display does not hold back the other one, and i
             ]
         ])
 
-        await connect(app, { left: 21, right: 23 })
+        await connectDisplays(app, { left: 21, right: 23 })
         await show("the picture on both again, with the settings from the meantime", withGamma(1.6), [0, 1])
         await expect(toast).toContainText("P2 is on again.")
         await expect(banner).toHaveCount(0)
@@ -147,20 +127,20 @@ test("a projector that loses its display does not hold back the other one, and i
     })
 
     await test.step("both go away: it stays on, and waits", async () => {
-        await connect(app, {})
+        await connectDisplays(app, {})
         await expect(banner.first()).toContainText("No projector connected They turn on by themselves when they are back.")
         await expect(button("Turn off projectors")).toBeVisible()
         expect(await windowCount()).toBe(windowsWhenOn - 2)
-        await connect(app, { left: 21, right: 23 })
+        await connectDisplays(app, { left: 21, right: 23 })
         await show("the picture on both", withGamma(1.6), [0, 1])
         await expect(popup).toHaveCount(0)
     })
 
     await test.step("without reconnecting by itself: Try again asks, and without an answer it is off again", async () => {
         await main.getByRole("switch", { name: "Reconnect by itself" }).click()
-        await connect(app, { left: 21 })
+        await connectDisplays(app, { left: 21 })
         await expect(banner.first()).toContainText("P2 disconnected")
-        await connect(app, { left: 21, right: 23 })
+        await connectDisplays(app, { left: 21, right: 23 })
         await expect(banner.first()).toContainText("P2 has no picture Its screen is connected. Click Try again in the Screens step.")
         expect(await windowCount()).toBe(windowsWhenOn - 1)
 
@@ -181,12 +161,12 @@ test("a projector that loses its display does not hold back the other one, and i
     await test.step("turned off while it waits, it does not come back", async () => {
         await step("Screens").click()
         await main.getByRole("switch", { name: "Reconnect by itself" }).click()
-        await connect(app, {})
+        await connectDisplays(app, {})
         await expect(banner.first()).toContainText("No projector connected")
         await button("Turn off projectors").click()
         await expect(banner).toHaveCount(0)
         await expect(button("Turn on projectors")).toBeDisabled()
-        await connect(app, { left: 21, right: 23 })
+        await connectDisplays(app, { left: 21, right: 23 })
         await main.waitForTimeout(2_000)
         expect(await windowCount()).toBe(windowsWhenOn - 2)
         await expect(button("Turn on projectors")).toBeEnabled()

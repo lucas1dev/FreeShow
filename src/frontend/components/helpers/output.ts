@@ -1152,6 +1152,34 @@ export const defaultOutput: Output = {
     screen: null
 }
 
+/** the output that is there when all others are gone */
+export function primaryOutput(): Output {
+    return { enabled: true, active: true, name: translateText("theme.primary"), color: "#F0008C", bounds: { x: 0, y: 0, width: 1920, height: 1080 }, screen: null, style: "default", show: {} }
+}
+
+/** after one is gone: at least one that is not for the stage has to be there, and enabled */
+export function keepNormalOutput() {
+    const allNormalOutputs = Object.keys(get(outputs)).filter((id) => !get(outputs)[id].stageOutput)
+
+    if (allNormalOutputs.length > 0) {
+        // enable if no enabled
+        const allEnabled = allNormalOutputs.filter((id) => get(outputs)[id].enabled)
+        if (!allEnabled.length) {
+            outputs.update((a) => {
+                a[allNormalOutputs[0]].enabled = true
+                return a
+            })
+        }
+        return
+    }
+
+    // create output if no normal outputs (in case stage outputs are still active)
+    outputs.update((a) => {
+        a.default = primaryOutput()
+        return a
+    })
+}
+
 // WIP history
 export function addOutput(onlyFirst = false, styleId = "", enabled = true, name = "") {
     if (onlyFirst && Object.keys(get(outputs)).length) return ""

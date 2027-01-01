@@ -9,6 +9,7 @@ export interface Outputs {
 
 export interface Output {
     id?: string
+    savedId?: string // the saved output that it was opened from, or saved to
     hideFromPreview?: boolean
     stageOutput?: string
     enabled: boolean

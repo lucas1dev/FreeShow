@@ -112,6 +112,7 @@ import { copy, cut, deleteAction, duplicate, paste, selectAll } from "../helpers
 import { history, redo, undo } from "../helpers/history"
 import { getExtension, getFileName, getMediaLayerType, getMediaStyle, getMediaType, removeExtension, splitPath } from "../helpers/media"
 import { defaultOutput, getCurrentStyle, getFirstActiveOutput, isOutputBound, resolveOutputId, setOutput, toggleOutput, updateActiveSceneOutputs } from "../helpers/output"
+import { saveAndCloseOutput } from "../helpers/savedOutputs"
 import { forceOutputs } from "../helpers/presentation"
 import { select } from "../helpers/select"
 import { bindSlidesToOutput, checkName, formatToFileName, getLayoutRef, openShow, removeTemplatesFromShow, updateShowsList } from "../helpers/show"
@@ -884,6 +885,7 @@ const clickActions = {
     },
 
     // output
+    save_close_output: (obj: ObjData) => (obj.sel?.data || []).forEach(({ id }) => saveAndCloseOutput(id)),
     force_output: () => forceOutputs(),
     align_with_screen: () => send(OUTPUT, ["ALIGN_WITH_SCREEN"]),
     choose_screen: () => {

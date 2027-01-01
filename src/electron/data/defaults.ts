@@ -28,6 +28,7 @@ export const defaultSettings: { [key in SaveListSettings]: any } = {
             show: {}
         }
     },
+    savedOutputs: [],
     sorted: {},
     openedFolders: ["default"],
     activeProject: null,

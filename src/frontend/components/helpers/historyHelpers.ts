@@ -12,7 +12,7 @@ import { getWeekNumber } from "../drawer/calendar/calendar"
 import { audioFolders, categories, mediaFolders, outputs, overlayCategories, templateCategories, templates } from "./../../stores"
 import { clone, keysToID, sortByName } from "./array"
 import { addToPos } from "./mover"
-import { isOutCleared } from "./output"
+import { isOutCleared, keepNormalOutput } from "./output"
 import { saveTextCache } from "./setShow"
 import { checkName } from "./show"
 import { _show } from "./shows"
@@ -578,30 +578,7 @@ export const _updaters = {
             currentOutputSettings.set(id)
         },
         deselect: () => {
-            setTimeout(() => {
-                const allNormalOutputs = Object.keys(get(outputs)).filter((outputId) => {
-                    const output = get(outputs)[outputId]
-                    return !output.stageOutput
-                })
-
-                if (allNormalOutputs.length > 0) {
-                    // enable if no enabled
-                    const allEnabled = allNormalOutputs.filter((id) => get(outputs)[id].enabled)
-                    if (!allEnabled.length) {
-                        outputs.update((a) => {
-                            a[allNormalOutputs[0]].enabled = true
-                            return a
-                        })
-                    }
-                    return
-                }
-
-                // create output if no normal outputs (in case stage outputs are still active)
-                outputs.update((a) => {
-                    a.default = { enabled: true, active: true, name: translateText("theme.primary"), color: "#F0008C", bounds: { x: 0, y: 0, width: 1920, height: 1080 }, screen: null, style: "default", show: {} }
-                    return a
-                })
-            }, 100)
+            setTimeout(keepNormalOutput, 100)
         }
     },
     settings_profile: {
