@@ -64,10 +64,14 @@ export class ProjectionControl {
         toApp(MAIN, { channel: "ALERT", data: reason ? `projection.cannot_draw_${reason}` : "projection.error_displays" })
     }
 
-    /** The graphics card stopped delivering pictures. The projectors stay on without one: turning them off would show the desktop to the audience */
-    static pictureLost() {
+    /** The graphics card can be ready only after the interface asked about it, and it can stop for good while the projectors are on */
+    static graphicsChanged() {
+        const reason = ProjectionWindows.cannotDraw()
+        if (reason === ProjectionWindows.sentCannotDraw) return
         ProjectionWindows.sendEnvironment()
-        if (ProjectionWindows.isAnyActive()) toApp(MAIN, { channel: "ALERT", data: "projection.picture_lost" })
+
+        // they stay on without a picture: turning them off would show the desktop to the audience
+        if (reason && ProjectionWindows.isAnyActive()) toApp(MAIN, { channel: "ALERT", data: "projection.picture_lost" })
     }
 
     static revert(id: string) {

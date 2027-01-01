@@ -372,7 +372,7 @@ export interface MainReturnPayloads {
     [Main.SHOW]: { id: string; error?: string; content?: [string, Show] }
     ///
     [Main.GET_DISPLAYS]: Display[]
-    [Main.PROJECTION_DISPLAYS]: Promise<ProjectionEnvironment>
+    [Main.PROJECTION_DISPLAYS]: ProjectionEnvironment
     [Main.GET_PATHS]: MainFilePaths
     [Main.DATA_PATH]: string
     [Main.GET_STORE_VALUE]: any

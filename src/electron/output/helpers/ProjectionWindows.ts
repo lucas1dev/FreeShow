@@ -1,4 +1,4 @@
-import { BrowserWindow, screen, type BrowserWindowConstructorOptions, type WebContents } from "electron"
+import { app, BrowserWindow, screen, type BrowserWindowConstructorOptions, type WebContents } from "electron"
 import os from "os"
 import { getMainWindow, loadWindowContent, toApp } from "../.."
 import { OUTPUT } from "../../../types/Channels"
@@ -36,6 +36,8 @@ export class ProjectionWindows {
     // the main window, once the interface asked for the displays, and what it was told
     private static followed: BrowserWindow | null = null
     private static sentOperatorDisplayId = ""
+    /** what the interface knows */
+    static sentCannotDraw: ProjectionEnvironment["cannotDraw"]
     // every display since the app started; the settings in use have the ids of these
     private static seen: DisplayInfo[] = []
     // a page that crashes again right after a reload waits this long for the next one
@@ -55,6 +57,7 @@ export class ProjectionWindows {
     static followEnvironment(): ProjectionEnvironment {
         const mainWindow = getMainWindow()
         if (mainWindow && this.followed !== mainWindow) {
+            if (!this.followed) app.on("gpu-info-update", () => ProjectionControl.graphicsChanged())
             this.followed = mainWindow
             mainWindow.on("move", () => {
                 if (this.operatorDisplayId() === this.sentOperatorDisplayId) return
@@ -71,6 +74,7 @@ export class ProjectionWindows {
 
         const environment: ProjectionEnvironment = { ...this.environment(), maxDisplays: displayLimitOf(os.cpus()[0]?.model), cannotDraw: this.cannotDraw() }
         this.sentOperatorDisplayId = environment.operatorDisplayId
+        this.sentCannotDraw = environment.cannotDraw
         if (!this.seen.length) this.seen = environment.displays // the interface finds the projectors among these
         return environment
     }

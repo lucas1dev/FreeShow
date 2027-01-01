@@ -926,7 +926,7 @@ export class OutputLifecycle {
             this.captureModeLogged = false
             console.warn(`[OSR] ${texturelessNow} paints for ${invalidatesNow} requested, none carrying a shared texture: rebuilding outputs on the CPU path`)
             this.rebuildAfterDemotion()
-            ProjectionControl.pictureLost()
+            ProjectionControl.graphicsChanged()
         }, deadline)
         timer.unref?.()
     }

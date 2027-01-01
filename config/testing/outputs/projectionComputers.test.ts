@@ -5,7 +5,7 @@ import { expect, test } from "@playwright/test"
 import type { Page } from "playwright"
 import { applyLayout, createProjection, setSeam, type ProjectionConfig } from "../../../src/types/Projection"
 import { waitFor, type App } from "./app"
-import { BLACK, BLUE, GREEN, RED, closeApp, connectDisplays, gray, launch, mainPage, offscreenWindow, pictureSizes, projectorsMatch, readProjectors, settingsControls, styles, windowCount, type Rgb } from "./projectionApp"
+import { BLACK, BLUE, GREEN, RED, closeApp, connectDisplays, gray, launch, mainPage, offscreenWindow, pictureSizes, projectorsMatch, projectorsShow, readProjectors, settingsControls, styles, windowCount, type Rgb } from "./projectionApp"
 
 test.afterEach(closeApp)
 
@@ -156,6 +156,38 @@ test("without hardware acceleration the projectors stay off, and the app says wh
     await openOutputs(main)
     await expect(main.locator(".notice.warning")).toHaveText(/This computer cannot turn on the projectors\s*They need hardware acceleration\. Turn off “Disable hardware acceleration” in Settings > Other, then restart FreeShow\./)
     await expect(settingsControls(main).button("Turn on projectors")).toBeDisabled()
+})
+
+test("the app follows the graphics card: ready only later, and lost while projecting", async () => {
+    test.setTimeout(120_000)
+    const app: App = await launch([seed(createProjection(), "blue")], styles, windowed)
+    const main = await mainPage()
+    await waitFor("the output", 20_000, async () => !!(await offscreenWindow()))
+    const setCard = (works: boolean) =>
+        app.app.evaluate(({ app }, works) => {
+            const original = ((globalThis as any).originalStatus ||= app.getGPUFeatureStatus)
+            app.getGPUFeatureStatus = works ? original : () => ({ ...original.call(app), gpu_compositing: "disabled_software" })
+            app.emit("gpu-info-update")
+        }, works)
+    const notice = main.locator(".notice.warning", { hasText: "FreeShow cannot use the graphics card" })
+    const turnOn = settingsControls(main).button("Turn on projectors")
+
+    await setCard(false)
+    await openOutputs(main)
+    await expect(notice).toBeVisible()
+    await expect(turnOn).toBeDisabled()
+    await setCard(true)
+    await expect(notice).toHaveCount(0)
+    await expect(turnOn).toBeEnabled()
+
+    await main.locator("#output_window_button").click()
+    await waitFor("the picture", 20_000, () => projectorsShow([[[960, 540], BLUE]], [[[960, 540], BLUE]]))
+    const windowsWhenOn = await windowCount()
+    await setCard(false)
+    await expect(main.locator(".popup")).toContainText("The graphics card stopped responding, and the projectors have no picture. Restart FreeShow.")
+    await main.waitForTimeout(1_500)
+    expect(await windowCount()).toBe(windowsWhenOn) // the desktop stays covered
+    await expect(main.locator("#output_window_button")).not.toHaveClass(/\boff\b/)
 })
 
 test("the app says when there are not enough screens for the projectors", async () => {

@@ -5,7 +5,23 @@ import { applyLayout, createProjection, setRegion, setScreen, type DisplayInfo, 
 // The rules of projectors that are on, with fake windows and displays. The real ones are in config/testing/outputs/projection*.test.ts
 
 // stack: the open windows, the one in front last
-const h = vi.hoisted(() => ({ displays: [] as any[], operator: 1, sent: [] as { channel: string; data: any }[], outputs: {} as { [id: string]: any }, stack: [] as any[], toPages: [] as [any, { channel: string; data: any }][], toOutputs: [] as [string, { channel: string; data: any }][], alone: new Map<string, boolean>(), mainPage: {} as { [event: string]: (...args: any[]) => void }, createOutput: vi.fn(), boundsChanged: vi.fn(), canDraw: true, accelerationOff: false, onMove: () => {} }))
+const h = vi.hoisted(() => ({
+    displays: [] as any[],
+    operator: 1,
+    sent: [] as { channel: string; data: any }[],
+    outputs: {} as { [id: string]: any },
+    stack: [] as any[],
+    toPages: [] as [any, { channel: string; data: any }][],
+    toOutputs: [] as [string, { channel: string; data: any }][],
+    alone: new Map<string, boolean>(),
+    mainPage: {} as { [event: string]: (...args: any[]) => void },
+    createOutput: vi.fn(),
+    boundsChanged: vi.fn(),
+    canDraw: true,
+    accelerationOff: false,
+    appEvents: {} as { [event: string]: () => void },
+    onMove: () => {}
+}))
 
 vi.mock("electron", () => {
     class BrowserWindow {
@@ -37,7 +53,7 @@ vi.mock("electron", () => {
         setIgnoreMouseEvents() {}
     }
     const operatorDisplay = () => h.displays.find((a) => a.id === h.operator)
-    return { BrowserWindow, screen: { getAllDisplays: () => [...h.displays], getPrimaryDisplay: operatorDisplay, getDisplayMatching: operatorDisplay } }
+    return { BrowserWindow, app: { on: (event: string, listener: () => void) => (h.appEvents[event] = listener) }, screen: { getAllDisplays: () => [...h.displays], getPrimaryDisplay: operatorDisplay, getDisplayMatching: operatorDisplay } }
 })
 vi.mock("../..", () => {
     const webContents = { on: (event: string, listener: () => void) => (h.mainPage[event] = listener) }
@@ -863,7 +879,7 @@ describe("sem a placa de vídeo, que entrega a imagem aos projetores", () => {
 
         h.canDraw = false
         h.sent.length = 0
-        ProjectionControl.pictureLost()
+        ProjectionControl.graphicsChanged()
         expect(h.stack).toEqual(windows)
         expect(ProjectionWindows.isActive("pano")).toBe(true)
         expect(alerts()).toEqual(["projection.picture_lost"])
@@ -877,9 +893,34 @@ describe("sem a placa de vídeo, que entrega a imagem aos projetores", () => {
         expect([h.stack.length, ProjectionWindows.isActive("pano")]).toEqual([0, false])
     })
 
-    it("se ela falha com os projetores desligados, só a interface fica sabendo", () => {
+    it("se ela só fica pronta depois de o app abrir, a interface deixa de dizer que não dá", () => {
+        expect(ProjectionWindows.followEnvironment().cannotDraw).toBe("graphics")
+        h.canDraw = true
+        h.appEvents["gpu-info-update"]()
+        expect(h.sent.map((a) => [a.channel, a.data.cannotDraw])).toEqual([["PROJECTION_DISPLAYS", undefined]])
+    })
+
+    it("se o sistema avisa que ela se foi, o operador fica sabendo uma vez só", () => {
+        h.canDraw = true
         ProjectionWindows.followEnvironment()
-        ProjectionControl.pictureLost()
+        ProjectionWindows.show("pano", config)
+        h.sent.length = 0
+        h.appEvents["gpu-info-update"]() // ela também avisa quando só recomeça
+        expect(h.sent).toEqual([])
+
+        h.canDraw = false
+        h.appEvents["gpu-info-update"]()
+        h.appEvents["gpu-info-update"]()
+        expect(alerts()).toEqual(["projection.picture_lost"])
+        expect(h.sent.filter((a) => a.channel === "PROJECTION_DISPLAYS").length).toBe(1)
+        expect(ProjectionWindows.isActive("pano")).toBe(true)
+    })
+
+    it("se ela falha com os projetores desligados, só a interface fica sabendo", () => {
+        h.canDraw = true
+        ProjectionWindows.followEnvironment()
+        h.canDraw = false
+        ProjectionControl.graphicsChanged()
         expect(h.sent.map((a) => a.channel)).toEqual(["PROJECTION_DISPLAYS"])
     })
 })
