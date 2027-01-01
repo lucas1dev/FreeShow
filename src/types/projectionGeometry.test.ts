@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
-import { createProjection, type Corners, type Point, type ProjectionConfig, type ProjectionMesh, type ProjectorConfig } from "./Projection"
-import { MESH_SIZES, WARPED_CELLS, buildMesh, isWarped, meshPoints, meshTriangles, moveCorner, moveMeshPoint, positionRange, projectPoint, resetCorners, resizeMesh, setSmooth, solveHomography, toPixels, validGeometry, warp } from "./projectionGeometry"
+import { createProjection, setSeam, type Corners, type Point, type ProjectionConfig, type ProjectionMesh, type ProjectorConfig } from "./Projection"
+import { MESH_SIZES, WARPED_CELLS, buildMesh, isWarped, lostAdjustments, meshPoints, meshTriangles, moveCorner, moveMeshPoint, positionRange, projectPoint, resetCorners, resizeMesh, setSmooth, solveHomography, toPixels, validGeometry, validProjection, warp } from "./projectionGeometry"
 
 const plain = createProjection().projectors[1] // 1920 x 1080
 const [WIDTH, HEIGHT] = [1920, 1080]
@@ -487,5 +487,48 @@ describe("valores salvos quebrados", () => {
     it("só mexe na geometria", () => {
         const broken = { ...saved({ corners: null, mesh: {} }), gamma: 99 }
         expect(validGeometry(broken)).toEqual({ ...config, gamma: 99 })
+    })
+})
+
+describe("o que uma mudança do arranjo apaga", () => {
+    const config = createProjection(3)
+    const cut = setSeam(config, 0, { start: 1700, end: 1800 })
+    const withCorner = (index: number) => ({ ...config, projectors: config.projectors.map((a, i) => (i === index ? moveCorner(a, 0, { x: 30, y: 20 }) : a)) })
+
+    it("nada, sem ajustes", () => {
+        expect(lostAdjustments(config, { overlap: 200, count: 2 })).toEqual({ seams: false, projectors: [] })
+    })
+
+    it("o corte ajustado de uma emenda, seja qual for a mudança", () => {
+        for (const patch of [{ overlap: 200 }, { count: 2 }, { arrangement: "column" as const }, {}]) expect(lostAdjustments(cut, patch).seams).toBe(true)
+    })
+
+    it("cantos, malha e brilho só do projetor que sai", () => {
+        expect(lostAdjustments(withCorner(2), { count: 2 }).projectors).toEqual(["P3"])
+        expect(lostAdjustments(withCorner(0), { count: 2 }).projectors).toEqual([])
+        expect(lostAdjustments(withCorner(2), { overlap: 200 }).projectors).toEqual([])
+        const dimmed = { ...config, projectors: config.projectors.map((a) => ({ ...a, brightness: 0.8 })) }
+        expect(lostAdjustments(dimmed, { count: 2 }).projectors).toEqual(["P3"])
+    })
+})
+
+describe("validProjection", () => {
+    it("deixa como está o que já vale", () => {
+        const config = setSeam(createProjection(), 0, { start: 1700, end: 1800 })
+        expect(validProjection(config)).toEqual(config)
+    })
+
+    it("conserta mesclagem, geometria e cor de um arquivo estragado", () => {
+        const config: any = createProjection()
+        Object.assign(config, { gamma: "x", seams: null })
+        Object.assign(config.projectors[0], { corners: [], gain: [0.5, NaN, 7] })
+        delete config.projectors[1].gain
+        const { gamma, seams, projectors } = validProjection(config)
+        expect({ gamma, seams }).toEqual({ gamma: 2.2, seams: createProjection().seams })
+        expect(projectors.map((a) => a.gain)).toEqual([
+            [0.5, 1, 1],
+            [1, 1, 1]
+        ])
+        expect(projectors[0].corners).toEqual(createProjection().projectors[0].corners)
     })
 })

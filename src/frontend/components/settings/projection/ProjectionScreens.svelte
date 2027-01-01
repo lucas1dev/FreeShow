@@ -1,6 +1,7 @@
 <script lang="ts">
     import { MAX_CANVAS, MAX_PROJECTORS, MIN_PROJECTORS, MIN_REGION, MIN_SEAM, applyLayout, axis, blockingIssues, isAutoLayout, physicalOverlap, projectionIssues, setRegion, type ProjectionConfig, type ProjectorConfig } from "../../../../types/Projection"
     import { chooseDisplay, connectedDisplay, reconnects } from "../../../../types/projectionDisplays"
+    import { lostAdjustments } from "../../../../types/projectionGeometry"
     import { outputs, outputState, projectionDisplays } from "../../../stores"
     import { translateText } from "../../../utils/language"
     import { confirmCustom } from "../../../utils/popup"
@@ -67,11 +68,21 @@
         const keys = Object.keys(patch)
         if (keys.length && keys.every((key) => patch[key] === current[key])) return
 
-        if (isManual && !isAutoLayout(projection) && !(await confirmCustom(translateText("projection.reset_layout")))) {
+        const losses = lossesOf(patch)
+        if (losses.length && !(await confirmCustom([...losses, translateText("projection.confirm_loss")].join("<br>")))) {
             resetInputs++
             return
         }
         saveProjection(outputId, applyLayout(projection, patch))
+    }
+
+    function lossesOf(patch: Parameters<typeof applyLayout>[1]): string[] {
+        const { seams, projectors } = lostAdjustments(projection, patch)
+        return [
+            isManual && !isAutoLayout(projection) ? translateText("projection.reset_layout") : "", //
+            seams ? translateText("projection.lose_seams") : "",
+            projectors.length ? translateText("projection.lose_projectors", null, [projectors.join(", ")]) : ""
+        ].filter(Boolean)
     }
 
     function adjustEach(state: boolean) {

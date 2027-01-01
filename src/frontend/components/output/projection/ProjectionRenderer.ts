@@ -1,7 +1,7 @@
 // Draws one projector's part of the virtual canvas with WebGL, at the display's own pixel count.
 
-import { BLEND_CURVES, validBlending, type ProjectorConfig, type Size } from "../../../../types/Projection"
-import { WARPED_CELLS, buildMesh, isWarped, meshTriangles, validGeometry } from "../../../../types/projectionGeometry"
+import { BLEND_CURVES, type ProjectorConfig, type Size } from "../../../../types/Projection"
+import { WARPED_CELLS, buildMesh, isWarped, meshTriangles, validProjection } from "../../../../types/projectionGeometry"
 import { projectorEdges, withoutBlending } from "../../../../types/projectionMath"
 import { gridCircle, gridColor, gridCrosses, gridSquare } from "../../../../types/projectionPatterns"
 import type { StreamFrame } from "../../drawer/live/streamCanvas"
@@ -141,7 +141,7 @@ export class ProjectionRenderer {
     ) {}
 
     configure({ projectorId, config, pattern }: ProjectorSettings) {
-        this.settings.add({ projectorId, config: validGeometry(validBlending(config)), pattern }, performance.now())
+        this.settings.add({ projectorId, config: validProjection(config), pattern }, performance.now())
     }
 
     showUnblended(isUnblended: boolean) {

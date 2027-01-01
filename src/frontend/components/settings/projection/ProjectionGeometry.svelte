@@ -1,8 +1,9 @@
 <script lang="ts">
     import { createEventDispatcher } from "svelte"
     import type { Point, ProjectionConfig, ProjectorConfig } from "../../../../types/Projection"
-    import { MESH_SIZES, meshOf, meshPoints, moveCorner, moveMeshPoint, positionRange, resetCorners, resetMesh, resizeMesh, setSmooth, toPixels, validGeometry } from "../../../../types/projectionGeometry"
+    import { MESH_SIZES, isWarped, meshOf, meshPoints, moveCorner, moveMeshPoint, positionRange, resetCorners, resetMesh, resizeMesh, setSmooth, toPixels, validProjection } from "../../../../types/projectionGeometry"
     import { translateText } from "../../../utils/language"
+    import { confirmCustom } from "../../../utils/popup"
     import { PROJECTOR_COLORS, adjustProjection, inAdjustFrame, saveProjection } from "../../helpers/projection"
     import T from "../../helpers/T.svelte"
     import MaterialButton from "../../inputs/MaterialButton.svelte"
@@ -26,7 +27,7 @@
         mesh: { name: "projection.mesh", icon: "grid" }
     }
 
-    $: config = validGeometry(projection)
+    $: config = validProjection(projection)
 
     let selected = 0
     $: index = Math.min(selected, config.projectors.length - 1)
@@ -72,7 +73,14 @@
 
     function adjust(change: Change) {
         const apply = forProjector(change)
-        adjustProjection(outputId, (saved) => apply(validGeometry(saved)))
+        adjustProjection(outputId, (saved) => apply(validProjection(saved)))
+    }
+
+    async function reset() {
+        const [apply, before] = [mode === "corners" ? resetCorners : resetMesh, projector]
+        const isAdjusted = isWarped(mode === "corners" ? { corners: before.corners, mesh: null } : { ...resetCorners(before), mesh: before.mesh })
+        if (isAdjusted && !(await confirmCustom(translateText(`projection.confirm_reset_${mode}`, null, [before.name])))) return
+        save(apply)
     }
 
     function move(to: (a: ProjectorConfig) => Partial<Point>): Change {
@@ -156,7 +164,7 @@
 <UnappliedNotice {outputId} {projection} />
 
 <div class="buttons">
-    <MaterialButton variant="outlined" icon="reset" on:click={() => save(mode === "corners" ? resetCorners : resetMesh)}>
+    <MaterialButton variant="outlined" icon="reset" on:click={reset}>
         <T id="projection.{mode === 'corners' ? 'reset_corners' : 'reset_mesh'}" />
     </MaterialButton>
     <MaterialButton variant="contained" on:click={() => dispatch("blending")}>

@@ -136,7 +136,7 @@ export function seamEdgeRange(config: ProjectionConfig, index: number, edge: "st
 export function validBlending(config: ProjectionConfig): ProjectionConfig {
     const { gamma, blackLevel, brightness } = BLEND_RANGES
     const seams = config.projectors.slice(1).map((_, i) => {
-        const seam = config.seams[i]
+        const seam = config.seams?.[i]
         const overlap = physicalOverlap(config, i)
         const isUsable = Number.isFinite(seam?.start) && Number.isFinite(seam?.end)
         return isUsable && overlap.start < overlap.end ? limitSeam(seam, overlap) : isUsable ? seam : overlap

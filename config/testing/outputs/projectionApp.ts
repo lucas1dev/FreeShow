@@ -58,6 +58,13 @@ export function settingsControls(main: Page) {
         type: async (label: string, value: number) => {
             await input(label).fill(String(value))
             await input(label).press("Enter")
+        },
+        /** key by key: Enter is what applies it, as for a person */
+        typeByHand: async (label: string, value: number) => {
+            await input(label).click({ position: { x: 30, y: 40 } }) // the slider is over the rest of it
+            await main.keyboard.press("ControlOrMeta+a")
+            await main.keyboard.type(String(value))
+            await main.keyboard.press("Enter")
         }
     }
 }

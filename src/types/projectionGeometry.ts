@@ -1,7 +1,7 @@
 // Where a projector shows each point of its picture, to fit it to the wall: four corners, and a mesh of points over them.
 // Pure, as Projection.ts. (u, v) is a point of the picture and (x, y) one of the projector, both 0..1 from the top left
 
-import type { Corners, Point, ProjectionConfig, ProjectionMesh, ProjectorConfig } from "./Projection"
+import { physicalOverlap, validBlending, type applyLayout, type Corners, type Point, type ProjectionConfig, type ProjectionMesh, type ProjectorConfig } from "./Projection"
 
 export type Homography = [number, number, number, number, number, number, number, number]
 type Geometry = Pick<ProjectorConfig, "corners" | "mesh">
@@ -153,6 +153,23 @@ export function validGeometry(config: ProjectionConfig): ProjectionConfig {
             return withinReach({ ...projector, corners: solveHomography(corners) ? corners : rectangle(), mesh })
         })
     }
+}
+
+/** the same settings, with every value usable: a saved file can have anything */
+export function validProjection(config: ProjectionConfig): ProjectionConfig {
+    const { projectors, ...valid } = validGeometry(validBlending(config))
+    const channel = (value: number | undefined) => (Number.isFinite(value) ? Math.max(0, Math.min(value!, 1)) : 1)
+    return { ...valid, projectors: projectors.map((a) => ({ ...a, gain: [channel(a.gain?.[0]), channel(a.gain?.[1]), channel(a.gain?.[2])] })) }
+}
+
+/** what `applyLayout` takes away: where the blending was cut, and everything about a projector that leaves (by name) */
+export function lostAdjustments(config: ProjectionConfig, patch: Parameters<typeof applyLayout>[1]): { seams: boolean; projectors: string[] } {
+    const isCut = ({ start, end }: { start: number; end: number }, index: number) => {
+        const overlap = physicalOverlap(config, index)
+        return start !== overlap.start || end !== overlap.end
+    }
+    const leaving = config.projectors.slice(patch.count ?? config.projectors.length)
+    return { seams: config.seams.some(isCut), projectors: leaving.filter((a) => isWarped(a) || a.brightness !== 1).map((a) => a.name) }
 }
 
 /// POINTS ///

@@ -1,6 +1,7 @@
 <script lang="ts">
     import { createEventDispatcher } from "svelte"
-    import { BLEND_CURVES, BLEND_RANGES, moveSeamEdge, overlapsInOrder, physicalOverlap, seamCuts, seamEdgeRange, setSeam, validBlending, type ProjectionConfig } from "../../../../types/Projection"
+    import { BLEND_CURVES, BLEND_RANGES, moveSeamEdge, overlapsInOrder, physicalOverlap, seamCuts, seamEdgeRange, setSeam, type ProjectionConfig } from "../../../../types/Projection"
+    import { validProjection } from "../../../../types/projectionGeometry"
     import { outputs, outputState } from "../../../stores"
     import { translateText } from "../../../utils/language"
     import { adjustProjection, projectionInUse, projectorLabel } from "../../helpers/projection"
@@ -22,7 +23,7 @@
 
     const dispatch = createEventDispatcher<{ screens: null; verification: null }>()
 
-    $: config = validBlending(projection)
+    $: config = validProjection(projection)
     $: isOn = !!$outputs[outputId]?.enabled && !!projectionInUse(outputId, $outputState)
 
     // SEAM
@@ -39,7 +40,7 @@
 
     // everything here is seen on the wall while it changes
     function adjust(change: (config: ProjectionConfig) => ProjectionConfig) {
-        adjustProjection(outputId, (saved) => change(validBlending(saved)))
+        adjustProjection(outputId, (saved) => change(validProjection(saved)))
     }
 
     const moveTo = (edge: "start" | "end", position: number) => adjust((a) => moveSeamEdge(a, index, edge, position))
