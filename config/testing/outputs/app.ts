@@ -133,13 +133,17 @@ function stop(pid: number) {
     }
 }
 
-function freePort(): Promise<number> {
+// The app also uses the one before it: always an even one, so two apps opened at the same moment do not share any.
+// Not from the system: macOS gives them in sequence, and Linux only odd ones
+async function freePort(): Promise<number> {
+    const port = 20_000 + 2 * Math.floor(Math.random() * 6_000)
+    return (await isFree(port - 1)) && (await isFree(port)) ? port : freePort()
+}
+
+function isFree(port: number): Promise<boolean> {
     return new Promise((resolve) => {
-        const server = net.createServer().listen(0, () => {
-            const { port } = server.address() as net.AddressInfo
-            // the app also uses the one before it: only even ones, so two apps opened at the same moment never share any
-            server.close(() => resolve(port % 2 ? freePort() : port))
-        })
+        const server = net.createServer().once("error", () => resolve(false))
+        server.listen(port, () => server.close(() => resolve(true)))
     })
 }
 
