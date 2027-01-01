@@ -3,9 +3,10 @@ import { app } from "electron"
 import fs from "fs"
 import path from "path"
 import { ToMain } from "../../types/IPC/ToMain"
-import { config } from "../data/store"
+import { appDataPath, config, storeFilesData } from "../data/store"
 import { getMainWindow, hardwareAccelerationDisabled, isLinux, isMac } from "../index"
 import { sendToMain } from "../IPC/main"
+import { readFile } from "./files"
 
 // Universal PCI vendor ids
 const PCI_VENDOR_NAMES: { [id: number]: string } = {
@@ -108,6 +109,20 @@ export function isNativeWayland(): boolean {
 }
 
 // ---- application (BEFORE app ready; switches must precede GPU process launch) ----
+
+/**
+ * After two failures of the graphics card, Chromium refuses WebGL for up to two minutes, and the projectors would be black until then.
+ * It is lifted for the whole app, so only for who has a panoramic output. The stores are not loaded this early
+ */
+export function keepProjectorsAfterFailures() {
+    try {
+        const { outputs = {}, savedOutputs = [] } = JSON.parse(readFile(path.join(appDataPath, `${storeFilesData.SETTINGS.fileName}.json`), "utf8", true) || "{}")
+        const setups: any[] = [...Object.values(outputs), ...savedOutputs.map((a: any) => a?.setup)]
+        if (setups.some((a) => a?.projection?.enabled)) app.disableDomainBlockingFor3DAPIs()
+    } catch (err) {
+        console.warn("[GPU] could not look for a panoramic output:", err)
+    }
+}
 
 export function applyGraphicsDeviceSelection() {
     if (config.get("disableHardwareAcceleration") === true) return // no GPU process to pin

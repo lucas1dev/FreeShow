@@ -14,7 +14,7 @@ import { RenderGroups } from "./output/helpers/RenderGroups"
 import { OutputHelper } from "./output/OutputHelper"
 import { callClose, exitApp, saveAndClose } from "./utils/close"
 import { applyCommandLineSwitches } from "./utils/commandLineSwitches"
-import { applyGraphicsDeviceSelection, scheduleGpuHealthCheck } from "./utils/gpu"
+import { applyGraphicsDeviceSelection, keepProjectorsAfterFailures, scheduleGpuHealthCheck } from "./utils/gpu"
 import { isDraggableAreaVisible, isWithinDisplayBounds, mainWindowInitialize, openDevTools, parseCommandLineArgs } from "./utils/init"
 import { template } from "./utils/menuTemplate"
 import { spellcheck } from "./utils/spellcheck"
@@ -44,6 +44,7 @@ export const isLinux: boolean = process.platform === "linux"
 // graphics device selection (Settings > Other): must run before "ready" and before
 // applyCommandLineSwitches() so Linux VA-API switches know whether --render-node-override is active
 applyGraphicsDeviceSelection()
+keepProjectorsAfterFailures()
 
 // Chromium command-line switches must precede app "ready" (they configure the GPU process launch)
 applyCommandLineSwitches()
