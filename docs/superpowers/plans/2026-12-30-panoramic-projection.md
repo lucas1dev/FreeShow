@@ -362,9 +362,9 @@ Encontradas nas revisões e deixadas de propósito para a tarefa que mexe no mes
 
 | Tarefa | Pendência |
 |---|---|
-| 12 | Decidir se o app desliga o bloqueio de WebGL do Chromium: hoje, duas falhas da placa de vídeo em 2 minutos deixam os projetores pretos por até 2 minutos |
-| 12 | `show` não confere se há textura compartilhada; sem ela, os projetores ficam pretos |
-| 12 | Teste automático com duas saídas panorâmicas iguais e um padrão de teste em só uma |
+| 12, feito | O bloqueio de WebGL do Chromium é desligado ao abrir o app, só para quem tem uma saída panorâmica salva (`keepProjectorsAfterFailures`, em `gpu.ts`). Antes, duas falhas da placa de vídeo em 2 minutos deixavam os projetores pretos por até 2 minutos. Uma terceira falha seguida fecha o app no Mac, como já fechava: é um limite do Chromium. O bloqueio também servia de pausa: se for o próprio desenho dos projetores que derruba a placa, a terceira falha agora pode chegar mais cedo. Vale a partir da segunda vez que o app abre com a saída salva |
+| 12, feito | `show` confere se há textura compartilhada. Sem ela, não liga e diz o motivo. Se ela se perde com os projetores ligados, eles ficam no lugar, sem imagem, e o operador recebe um aviso: a área de trabalho só aparece com "Desativar projeção". A interface acompanha o estado da placa enquanto o app está aberto (`gpu-info-update`), porque ele pode chegar depois da primeira pergunta |
+| 12, feito | Teste automático com duas saídas panorâmicas iguais e um padrão de teste em só uma |
 | Antes do CP4 | Na medida do Mac mini, olhar a queda de 60 para cerca de 59,5 quadros por segundo depois de 40 s. Acontece também sem ajuste de geometria |
 
 ## Correções do teste do CP3
@@ -579,13 +579,23 @@ export function venueFor(current: ProjectionConfig, saved: SavedOutput[], enviro
 ### Task 12: Mais projetores, outros sistemas e regressão
 
 **Files:**
-- Modify: `config/testing/outputs/projection.test.ts`, `ProjectionScreens.svelte`
+- Create: `config/testing/outputs/projectionComputers.test.ts`, `src/frontend/components/settings/projection/ProjectionNotice.svelte`
+- Modify: `ProjectionScreens.svelte`, `ProjectionWindows.ts`, `ProjectionControl.ts`, `projectionTargets.ts`, `OutputLifecycle.ts`, `src/electron/utils/gpu.ts`, `src/types/Projection.ts`
 
-- [ ] **Step 1: Três projetores e coluna.** Repetir os testes de pixel com 5184 × 1080 e 1920 × 1998. O projetor do meio mescla dos dois lados, cada um com seu início e fim.
-- [ ] **Step 2: Aviso de limite.** Só aparece quando o número de projetores, mais a tela do operador, passa do número de telas conectadas. O texto fixo "3 telas" vale só para o M4 básico.
-- [ ] **Step 3: Windows e Linux.** Rodar `npm run test:outputs` em cada um, com telas em escalas diferentes. Sem textura compartilhada, "Ligar projetores" fica desabilitado e explica o motivo.
-- [ ] **Step 4: Regressão.** Comparar `test-output/outputs/history.json` com a base da Tarefa 1. As saídas comuns não podem perder mais de 2% de fps.
-- [ ] **Step 5: `sharedTexture`,** só se o CP0 tiver mostrado falta de folga. Atrás de `FS_PROJECTION_SHARED_TEXTURE=1`, com volta automática ao caminho normal.
-- [ ] **Step 6: Commit** `feat(projection): multi-projector and platform coverage`
+**Interfaces:**
+- `ProjectionEnvironment` ganhou `maxDisplays?: number` e `cannotDraw?: "acceleration" | "graphics"`.
+- `displayShortage(config, environment): { needed: number; connected: number } | null`, em `src/types/Projection.ts`.
+
+- [x] **Step 1: Três projetores e coluna.** Repetir os testes de pixel com 5184 × 1080 e 1920 × 1998. O projetor do meio mescla dos dois lados, cada um com seu início e fim.
+- [x] **Step 2: Aviso de limite.** Só aparece quando o número de projetores, mais a tela do operador, passa do número de telas conectadas. O texto fixo "3 telas" vale só para o M4 básico.
+  Uma tela escolhida que está desligada não conta como falta: dela já cuida o aviso de projetor sem tela.
+- [ ] **Step 3: Windows e Linux.** (Linux sem placa de vídeo: feito. Linux com placa e Windows: falta um computador) Rodar `npm run test:outputs` em cada um, com telas em escalas diferentes. Sem textura compartilhada, "Ligar projetores" fica desabilitado e explica o motivo.
+  - Feito num contêiner Linux (arm64, X11, três telas virtuais, sem placa de vídeo): o app abre, vê as três telas, diz por que os projetores não ligam, e uma saída comum aparece certa na segunda tela, também com escala de 200%. Os testes que usam OMT ou a placa de vídeo não rodam ali, e falham do mesmo jeito na versão anterior.
+  - Numa sessão Wayland, quem escolhe o lugar da janela é o sistema. A etapa Telas avisa e diz como abrir em X11.
+  - No Windows, com escala de 175% ou 225%, o tamanho da tela em pixels pode sair com 1 ou 2 pixels de diferença: o Electron só informa o tamanho arredondado. Com 100, 125, 150, 200 e 300% é exato.
+- [x] **Step 4: Regressão.** Comparar `test-output/outputs/history.json` com a base da Tarefa 1. As saídas comuns não podem perder mais de 2% de fps.
+  - Duas saídas comuns em 4K60, MacBook Air M4, `ef897ae9` (antes do CP4) contra o código do CP5, 12 medidas de cada, alternadas e com pausas: 56,3 e 55,5 quadros por segundo, 1,4% a menos. Medidas da mesma versão variam de 52 a 59, então a margem (cerca de 3 pontos) é maior que a diferença. Nada do que roda a cada quadro mudou.
+- [x] **Step 5: `sharedTexture`,** só se o CP0 tiver mostrado falta de folga. (Não foi preciso: não construído.) Atrás de `FS_PROJECTION_SHARED_TEXTURE=1`, com volta automática ao caminho normal.
+- [x] **Step 6: Commit** `feat(projection): multi-projector and platform coverage`
 
 **➡ CHECKPOINT 5:** decidir entre manter o fork ou propor a funcionalidade ao FreeShow original.

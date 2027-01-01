@@ -109,7 +109,7 @@ Uso o nome **Local** na interface porque **Perfis** já existe no FreeShow com o
 | Tela no Figma | Decisão |
 |---|---|
 | 02 Tipo de saída | "Panorâmica" entra no popup existente, em Saída local |
-| 03 Telas | Arranjo, sobreposição e qual tela é cada projetor. Avisa o limite de telas do Mac |
+| 03 Telas | Arranjo, sobreposição e qual tela é cada projetor. Avisa quando faltam telas, com o limite do Mac quando ele é conhecido, e quando o computador não consegue ligar os projetores |
 | 03b Tamanho por projetor | Início e largura de cada um. A sobreposição passa a ser calculada |
 | 04 e 05 Geometria | Quatro cantos primeiro, malha depois. Setas movem 1 px, com Shift 10 px |
 | 06 Mesclagem | Início e fim da emenda com alças, corte de cada projetor em px, curva, gama, preto e brilho por projetor |
@@ -138,7 +138,8 @@ Cores: P1 ciano e P2 vermelho. São complementares, então onde as grades coinci
 | Projetor desconecta | O outro mantém sua metade (padrão) ou passa a mostrar a imagem inteira reduzida |
 | Projetor volta | A janela reabre na tela certa, com a mesma calibração |
 | Confirmação sem resposta | Volta à configuração anterior em 15 s |
-| GPU reinicia | A janela reconstrói o WebGL no frame seguinte |
+| GPU reinicia | A janela reconstrói o WebGL no frame seguinte, também depois de duas falhas seguidas |
+| GPU indisponível | "Ligar projetores" fica desabilitado e diz o motivo. Se ela se perde durante a projeção, as janelas continuam nas telas, sem imagem, e o operador recebe um aviso para reiniciar. No Mac, o sistema fecha o app na terceira falha seguida, e aí a área de trabalho aparece |
 | Sem textura compartilhada | A panorâmica não liga e explica o motivo |
 | Tela do operador escolhida como projetor | Bloqueado, com aviso |
 | Projetores sem sobreposição | "Ligar projetores" fica desabilitado e o aviso aponta o projetor |
