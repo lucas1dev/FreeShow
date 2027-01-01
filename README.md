@@ -43,9 +43,13 @@ A new "Panoramic" output type, set up in four steps:
 
 - The content is rendered once and each projector shows its part, so video and text stay in sync.
 - When the projectors are turned on, the app asks if the image appeared. Without an answer in 15 seconds, it goes back to the previous settings.
+- If a projector disconnects, the other ones keep their picture, or the last one can show the whole picture. When it is back, it turns on by itself with the same calibration.
+- The calibration of each venue can be saved. FreeShow can recognize the venue by the connected screens and open the right one.
+- The Screens step says when screens are missing, or why the computer cannot turn on the projectors.
 
 **What changed for every output**
 
+- Any output can be saved with its settings and style, closed, opened again later, duplicated and deleted, in "Saved outputs".
 - "Stop presenting" now keeps the style's background on the screens, instead of showing the desktop. The preview keeps its content.
 - A new power button turns the projection on with only the style's background, before anything is presented. The same button turns it off and shows the desktop.
 - A video or a live input now appears over the background image of the style. In some outputs it was hidden behind the image, and only the preview showed it.
@@ -56,13 +60,16 @@ A new "Panoramic" output type, set up in four steps:
 **Status**
 
 - [x] Panoramic output, blending, geometry and test patterns
-- [x] Automated tests, and a manual test on macOS with two external displays
-- [ ] Test with real projectors
-- [ ] Saved calibration per venue
-- [ ] Automatic recovery when a projector is disconnected
-- [ ] Windows and Linux, and more than two projectors (not tested yet)
+- [x] Saved outputs, with the calibration of each venue
+- [x] Recovery when a projector disconnects (tested only by simulating it)
+- [x] Automated tests, also with three projectors side by side and with one above the other (simulated in windows)
+- [x] Manual test on macOS with two real projectors, for about an hour, before saved outputs and recovery were added
+- [ ] Unplugging a real HDMI cable during a video
+- [ ] Three or more real projectors
+- [ ] Linux with a graphics card. Without one, the app runs, and it says why the projectors cannot turn on
+- [ ] Windows (not tested yet)
 
-It is not ready for a live event yet.
+It is not ready for a live event yet: the latest changes still have to be tested with real projectors.
 
 **Code**
 
@@ -99,9 +106,13 @@ Um novo tipo de saída, "Panorâmica", configurado em quatro etapas:
 
 - O conteúdo é desenhado uma vez e cada projetor mostra a sua parte. Assim, vídeo e texto ficam sincronizados.
 - Ao ligar os projetores, o app pergunta se a imagem apareceu. Sem resposta em 15 segundos, ele volta para a configuração anterior.
+- Se um projetor desconecta, os outros continuam com a imagem, ou o último que sobrou pode mostrar a imagem inteira. Quando ele volta, liga sozinho com a mesma calibração.
+- A calibração de cada local pode ser salva. O FreeShow pode reconhecer o local pelas telas conectadas e abrir a certa.
+- A etapa Telas avisa quando faltam telas, ou por que o computador não consegue ligar os projetores.
 
 **O que mudou em todas as saídas**
 
+- Qualquer saída pode ser salva com as configurações e o estilo, fechada, aberta de novo depois, duplicada e excluída, em "Saídas salvas".
 - "Parar apresentação" agora mantém o fundo do estilo nas telas, em vez de mostrar o desktop. O preview continua com o conteúdo.
 - Um novo botão liga a projeção só com o fundo do estilo, antes de apresentar qualquer coisa. O mesmo botão desliga a projeção e mostra o desktop.
 - Vídeos e entradas ao vivo agora aparecem por cima da imagem de fundo do estilo. Em algumas saídas, eles ficavam escondidos atrás da imagem, e só o preview os mostrava.
@@ -112,13 +123,16 @@ Um novo tipo de saída, "Panorâmica", configurado em quatro etapas:
 **Situação**
 
 - [x] Saída panorâmica, mesclagem, geometria e padrões de teste
-- [x] Testes automáticos e um teste manual no macOS com dois monitores externos
-- [ ] Teste com projetores reais
-- [ ] Calibração salva por local
-- [ ] Retorno automático quando um projetor desconecta
-- [ ] Windows, Linux e mais de dois projetores (ainda sem teste)
+- [x] Saídas salvas, com a calibração de cada local
+- [x] Retorno quando um projetor desconecta (testado só com simulação)
+- [x] Testes automáticos, também com três projetores lado a lado e com um acima do outro (simulados em janelas)
+- [x] Teste manual no macOS com dois projetores reais, por cerca de uma hora, antes das saídas salvas e do retorno automático
+- [ ] Soltar um cabo HDMI real durante um vídeo
+- [ ] Três ou mais projetores reais
+- [ ] Linux com placa de vídeo. Sem ela, o app funciona e diz por que os projetores não ligam
+- [ ] Windows (ainda sem teste)
 
-Ainda não está pronto para um evento ao vivo.
+Ainda não está pronto para um evento ao vivo: as últimas mudanças precisam ser testadas com projetores reais.
 
 **Código**
 
