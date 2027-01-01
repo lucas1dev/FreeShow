@@ -272,8 +272,8 @@ aria-label={fullscreen ? "Exit fullscreen preview" : "Toggle fullscreen preview"
             <div class="previewContainer" style={outs.length > 1 && gridColumns > 1 && !fullscreen ? `border: 2px solid ${output?.color};border-top: 0;` : ""}>
                 <PreviewOutput outputId={output.id} {disableTransitions} disabled={outs.length > 1 && !fullscreen && !output?.active} {fullscreen} />
 
-                {#if output.projection?.enabled && isOutputSettings && !fullscreen}
-                    <ProjectionSeams outputId={output.id} projection={output.projection} />
+                {#if output.projection?.enabled && !fullscreen}
+                    <ProjectionSeams outputId={output.id} projection={output.projection} showSeams={isOutputSettings} />
                 {/if}
 
                 <!-- BADGES (LIVE / REC) -->
