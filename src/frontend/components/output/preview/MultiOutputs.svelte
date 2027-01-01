@@ -1,6 +1,6 @@
 <script lang="ts">
     import { onDestroy } from "svelte"
-    import { activePage, activeRecording, activeStyle, audioChannelsData, dictionary, outputs, rtmpStatus, selected, settingsTab, showProjectionSeams, special, streamStats, styles, templates, toggleOutputEnabled } from "../../../stores"
+    import { activePage, activeRecording, activeStyle, audioChannelsData, dictionary, outputs, rtmpStatus, selected, settingsTab, special, streamStats, styles, templates, toggleOutputEnabled } from "../../../stores"
     import { translateText } from "../../../utils/language"
     import AudioMeter from "../../drawer/audio/AudioMeter.svelte"
     import { stopMediaRecorder } from "../../drawer/live/recorder"
@@ -272,8 +272,8 @@ aria-label={fullscreen ? "Exit fullscreen preview" : "Toggle fullscreen preview"
             <div class="previewContainer" style={outs.length > 1 && gridColumns > 1 && !fullscreen ? `border: 2px solid ${output?.color};border-top: 0;` : ""}>
                 <PreviewOutput outputId={output.id} {disableTransitions} disabled={outs.length > 1 && !fullscreen && !output?.active} {fullscreen} />
 
-                {#if output.projection?.enabled && $showProjectionSeams && isOutputSettings && !fullscreen}
-                    <ProjectionSeams projection={output.projection} />
+                {#if output.projection?.enabled && isOutputSettings && !fullscreen}
+                    <ProjectionSeams outputId={output.id} projection={output.projection} />
                 {/if}
 
                 <!-- BADGES (LIVE / REC) -->

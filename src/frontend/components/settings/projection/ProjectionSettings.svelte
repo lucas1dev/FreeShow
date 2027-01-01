@@ -1,13 +1,13 @@
 <script lang="ts">
     import { onMount } from "svelte"
-    import { Main } from "../../../../types/IPC/Main"
     import { blockingIssues, projectionIssues } from "../../../../types/Projection"
-    import { requestMain } from "../../../IPC/main"
     import { outputs, projectionDisplays } from "../../../stores"
     import { openView, projectionView, type ProjectionStep } from "../../helpers/projectionPatterns"
+    import { findProjectors } from "../../helpers/projectionRecovery"
     import Icon from "../../helpers/Icon.svelte"
     import T from "../../helpers/T.svelte"
     import MaterialButton from "../../inputs/MaterialButton.svelte"
+    import LossBanner from "./LossBanner.svelte"
     import ProjectionBlend from "./ProjectionBlend.svelte"
     import ProjectionGeometry from "./ProjectionGeometry.svelte"
     import ProjectionScreens from "./ProjectionScreens.svelte"
@@ -28,10 +28,7 @@
     $: hasScreens = !!projection && !!$projectionDisplays && !blockingIssues(projectionIssues(projection, $projectionDisplays)).length
     $: done = steps.slice(0, steps.indexOf(current)).filter((step) => step !== "screens" || hasScreens)
 
-    onMount(async () => {
-        if ($projectionDisplays) return
-        projectionDisplays.set((await requestMain(Main.PROJECTION_DISPLAYS)) || null)
-    })
+    onMount(findProjectors)
 </script>
 
 <div class="steps">
@@ -44,6 +41,10 @@
         </MaterialButton>
     {/each}
 </div>
+
+{#if projection}
+    <LossBanner {outputId} {projection} />
+{/if}
 
 {#if projection && current === "geometry"}
     <ProjectionGeometry {outputId} {projection} on:blending={() => goTo("blending")} />

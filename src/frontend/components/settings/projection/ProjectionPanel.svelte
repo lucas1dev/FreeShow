@@ -7,6 +7,7 @@
     import T from "../../helpers/T.svelte"
     import MaterialButton from "../../inputs/MaterialButton.svelte"
     import MaterialToggleSwitch from "../../inputs/MaterialToggleSwitch.svelte"
+    import LossBanner from "./LossBanner.svelte"
     import ProjectorInfo from "./ProjectorInfo.svelte"
 
     export let outputId: string
@@ -32,6 +33,8 @@
                 </div>
             </div>
         {/if}
+
+        <LossBanner {outputId} {projection} small />
 
         {#each projection.projectors as projector, i (projector.id)}
             <div class="projector">
@@ -91,7 +94,7 @@
         align-items: center;
         gap: 10px;
 
-        margin: 0 12px;
+        margin: 0 12px 10px;
         padding: 10px 12px;
         border-radius: 4px;
         background-color: rgb(255 165 0 / 0.2);

@@ -2,6 +2,7 @@ import { get } from "svelte/store"
 import { CLOUD, CONTROLLER, NDI, OMT, OUTPUT, OUTPUT_STREAM, REMOTE, STAGE } from "../../types/Channels"
 import type { OutputState } from "../../types/Output"
 import type { ProjectionConfig, ProjectionEnvironment } from "../../types/Projection"
+import type { ProjectorChanges } from "../../types/projectionDisplays"
 import type { ClientMessage } from "../../types/Socket"
 import { AudioMicrophone } from "../audio/audioMicrophone"
 import { MIN_DB } from "../audio/dBUtils"
@@ -11,6 +12,7 @@ import { clone } from "../components/helpers/array"
 import { isDisplayOutput } from "../components/helpers/output"
 import { displayAdded, resetWhenOff } from "../components/helpers/presentation"
 import { projectionReverted, withLatestConfig } from "../components/helpers/projection"
+import { projectorsChanged } from "../components/helpers/projectionRecovery"
 import { receiveMainGlobal } from "../IPC/main"
 import {
     actions,
@@ -116,6 +118,7 @@ const receiveOUTPUTasMAIN: any = {
     // DISPLAY: (a: any) => outputDisplay.set(a.enabled),
     PROJECTION_DISPLAYS: (a: ProjectionEnvironment) => projectionDisplays.set(a),
     DISPLAY_ADDED: () => displayAdded(),
+    PROJECTORS_CHANGED: (a: ProjectorChanges) => projectorsChanged(a),
     PROJECTION_REVERTED: (a: { id: string; config: ProjectionConfig | null }) => projectionReverted(a),
     OUTPUT_STATE: (newStates: OutputState[]) => {
         outputState.update((a) => {

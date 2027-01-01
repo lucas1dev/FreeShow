@@ -1,31 +1,26 @@
 <script lang="ts">
     import type { ProjectionConfig } from "../../../../types/Projection"
     import { outputs, outputState, projectionDisplays } from "../../../stores"
-    import { applyProjection, projectionInUse, unappliedNotice } from "../../helpers/projection"
+    import { translateText } from "../../../utils/language"
+    import { applyProjection, projectionInUse, unapplied } from "../../helpers/projection"
     import T from "../../helpers/T.svelte"
     import MaterialButton from "../../inputs/MaterialButton.svelte"
 
-    // Says when projectors that are on do not show the saved settings, and why
+    // Says when projectors that are on do not show the saved settings
 
     export let outputId: string
     export let projection: ProjectionConfig
 
     $: inUse = $outputs[outputId]?.enabled ? projectionInUse(outputId, $outputState) : null
-    $: notice = unappliedNotice(projection, inUse, $projectionDisplays)
+    $: state = unapplied(projection, inUse, $projectionDisplays)
 </script>
 
-{#if notice}
+{#if state}
     <div class="unapplied">
-        <div>
-            {#each notice.texts as text}
-                <p>{text}</p>
-            {/each}
-        </div>
-        {#if notice.apply}
-            <MaterialButton variant="outlined" icon="check" disabled={notice.apply === "blocked"} on:click={() => applyProjection(outputId)}>
-                <T id="projection.apply" />
-            </MaterialButton>
-        {/if}
+        <p>{translateText("projection.unapplied")}</p>
+        <MaterialButton variant="outlined" icon="check" disabled={state === "blocked"} on:click={() => applyProjection(outputId)}>
+            <T id="projection.apply" />
+        </MaterialButton>
     </div>
 {/if}
 

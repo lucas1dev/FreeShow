@@ -1,6 +1,7 @@
 <script lang="ts">
     import { blockingIssues, projectionIssues, type ProjectionConfig, type ProjectionIssue, type ProjectorConfig } from "../../../../types/Projection"
     import { outputs, projectionDisplays } from "../../../stores"
+    import { connectedDisplay } from "../../../../types/projectionDisplays"
     import { translateText } from "../../../utils/language"
     import { PROJECTOR_COLORS, displayDetails, issueText, projectorSide, sharedDisplayWarnings } from "../../helpers/projection"
 
@@ -15,11 +16,8 @@
     $: issues = $projectionDisplays ? projectionIssues(projection, $projectionDisplays) : []
     $: ({ state, title } = status(projector, issues, sharedDisplayWarnings(outputId, projector, $outputs, displays)))
 
-    function details({ screen }: ProjectorConfig, connected: typeof displays): string {
-        if (!screen) return translateText("projection.no_display")
-        const index = connected.findIndex((a) => a.id === screen.id)
-        return index < 0 ? `${screen.label} · ${translateText("projection.not_connected")}` : displayDetails(connected[index], index, "size")
-    }
+    $: display = connectedDisplay(projector.screen, displays)
+    $: isMissing = !!projector.screen && !!$projectionDisplays && !display
 
     function status({ id, screen }: ProjectorConfig, issues: ProjectionIssue[], shared: string[]): { state: "none" | "ok" | "warning" | "error"; title: string } {
         const own = issues.filter((a) => a.projectorId === id)
@@ -35,7 +33,9 @@
     <b class="tag" style="background-color: {PROJECTOR_COLORS[index]};">{projector.name}</b>
     <div class="text">
         <p>{projectorSide(projection, index) || translateText("projection.projector_number", null, [String(index + 1)])}</p>
-        <p class="details">{details(projector, displays)}</p>
+        <p class="details" class:missing={isMissing}>
+            {#if isMissing}{translateText("projection.disconnected")}{:else if display}{displayDetails(display, displays.indexOf(display), "size")}{:else if !projector.screen}{translateText("projection.no_display")}{/if}
+        </p>
     </div>
     <div class="dot {state}" data-title={title}></div>
 </div>
@@ -69,6 +69,10 @@
     .details {
         font-size: 0.85em;
         opacity: 0.7;
+    }
+    .details.missing {
+        color: #ffa500;
+        opacity: 1;
     }
 
     .dot {

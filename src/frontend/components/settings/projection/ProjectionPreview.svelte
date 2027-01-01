@@ -1,8 +1,9 @@
 <script lang="ts">
     import { axis, type ProjectionConfig, type Rect } from "../../../../types/Projection"
-    import { showProjectionSeams } from "../../../stores"
+    import { outputs, outputState, projectionDisplays, showProjectionSeams } from "../../../stores"
     import { translateText } from "../../../utils/language"
     import { PROJECTOR_COLORS, sizeLabel, visibleSeams } from "../../helpers/projection"
+    import { darkAreas } from "../../helpers/projectionRecovery"
     import PreviewOutput from "../../output/preview/PreviewOutput.svelte"
 
     // What the output shows, with the part of each projector. Everything is placed in virtual canvas pixels.
@@ -15,6 +16,7 @@
     $: canvas = { x: 0, y: 0, ...projection.canvas }
     $: view = areaOf([canvas, ...projection.projectors.map((a) => a.region)])
     $: isRow = projection.arrangement === "row"
+    $: state = $outputs[outputId]?.enabled ? $outputState.find((a) => a.id === outputId) : null
     $: size = axis(projection).size
 
     // also what the projectors cover past the canvas, which stays black
@@ -40,6 +42,10 @@
     <div class="area picture" style={place(canvas, view)}>
         <PreviewOutput {outputId} disableTransitions />
     </div>
+
+    {#each darkAreas(projection, state, $projectionDisplays) as area}
+        <div class="area dark" style={place(area, view)}></div>
+    {/each}
 
     {#if $showProjectionSeams}
         {#each visibleSeams(projection) as { start, end }}
@@ -79,6 +85,10 @@
     /* settings that were not accepted yet have another shape than the picture */
     .picture {
         overflow: hidden;
+    }
+
+    .dark {
+        background-color: rgb(0 0 0 / 0.7);
     }
 
     .frame {

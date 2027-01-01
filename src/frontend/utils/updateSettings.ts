@@ -9,6 +9,7 @@ import { migrateAudioEffects } from "../audio/effects/audioEffectsHelpers"
 import { initAudioRouting } from "../audio/routing/audioRoutingInit"
 import { clone, keysToID } from "../components/helpers/array"
 import { checkFFmpeg, checkWindowCapture, setOutput, startScene, toggleOutputs } from "../components/helpers/output"
+import { findProjectors } from "../components/helpers/projectionRecovery"
 import { migrateOutputsRtmp } from "../components/helpers/rtmpDestinations"
 import { defaultThemes } from "../components/settings/tabs/defaultThemes"
 import { sendMain } from "../IPC/main"
@@ -158,6 +159,8 @@ export function updateSettings(data: any) {
 
     // output
     if (data.outputs) {
+        if (Object.values<Output>(data.outputs).some((a) => a.projection?.enabled)) findProjectors()
+
         // wait until content is loaded
         setTimeout(
             () => {

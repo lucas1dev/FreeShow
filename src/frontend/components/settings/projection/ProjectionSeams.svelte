@@ -1,17 +1,25 @@
 <script lang="ts">
     import type { ProjectionConfig } from "../../../../types/Projection"
+    import { outputState, projectionDisplays, showProjectionSeams } from "../../../stores"
     import { visibleSeams } from "../../helpers/projection"
+    import { darkAreas } from "../../helpers/projectionRecovery"
 
-    // The seams over a small preview of the whole canvas
+    // The seams over a small preview of the whole canvas, and what has no picture
 
+    export let outputId: string
     export let projection: ProjectionConfig
+
+    $: state = $outputState.find((a) => a.id === outputId)
 
     $: ({ width, height } = projection.canvas)
     $: isRow = projection.arrangement === "row"
 </script>
 
 <svg viewBox="0 0 {width} {height}">
-    {#each visibleSeams(projection) as { start, end }}
+    {#each darkAreas(projection, state, $projectionDisplays) as { x, y, width, height }}
+        <rect class="dark" {x} {y} {width} {height} />
+    {/each}
+    {#each $showProjectionSeams ? visibleSeams(projection) : [] as { start, end }}
         <rect x={isRow ? start : 0} y={isRow ? 0 : start} width={isRow ? end - start : width} height={isRow ? height : end - start} />
         {#each [start, end] as edge}
             <line x1={isRow ? edge : 0} y1={isRow ? 0 : edge} x2={isRow ? edge : width} y2={isRow ? height : edge} />
@@ -30,6 +38,9 @@
 
     rect {
         fill: rgb(255 255 255 / 0.25);
+    }
+    rect.dark {
+        fill: rgb(0 0 0 / 0.7);
     }
     line {
         stroke: white;

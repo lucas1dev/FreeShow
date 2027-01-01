@@ -1,7 +1,7 @@
 // Which display is the one of each projector, after a restart or a loose cable, and what the others show without it.
 // Pure module (no Electron, no DOM), used by both the main process and the interface.
 
-import type { DisplayInfo, ProjectionConfig, ProjectorConfig, Rect } from "./Projection"
+import { setScreen, type DisplayInfo, type ProjectionConfig, type ProjectorConfig, type Rect } from "./Projection"
 
 /** ids of the projectors that lost their display and of the ones that are on again, and of all that are on now */
 export type ProjectorChanges = { id: string; lost: string[]; back: string[]; on: string[] }
@@ -62,6 +62,21 @@ export function rebindDisplays(config: ProjectionConfig, displays: DisplayInfo[]
     })
     if (screens.every((screen, i) => screen === config.projectors[i].screen)) return config
     return { ...config, projectors: config.projectors.map((a, i) => ({ ...a, screen: screens[i] })) }
+}
+
+/**
+ * The operator picked `display` for a projector. If it was the one of another projector, the two change places:
+ * only the operator can tell identical projectors apart
+ */
+export function chooseDisplay(config: ProjectionConfig, projectorId: string, display: DisplayInfo, displays: DisplayInfo[]): ProjectionConfig {
+    const { screen } = config.projectors.find((a) => a.id === projectorId)!
+    const other = config.projectors.find((a) => a.id !== projectorId && connectedDisplay(a.screen, displays)?.id === display.id)
+    const chosen = setScreen(config, projectorId, display)
+    if (!screen || !other) return chosen
+
+    // what is known about it, as it may not be connected
+    const { id, label, width, height, x = 0, y = 0 } = screen
+    return setScreen(chosen, other.id, { id, label, bounds: { x, y, width, height }, scaleFactor: 1, frequency: 0 })
 }
 
 /** a projector that lost its display gets it back by itself, unless that was turned off */

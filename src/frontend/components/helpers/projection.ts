@@ -4,6 +4,7 @@ import { uid } from "uid"
 import { get } from "svelte/store"
 import { OUTPUT } from "../../../types/Channels"
 import type { Output, Outputs, OutputState } from "../../../types/Output"
+import { connectedDisplay } from "../../../types/projectionDisplays"
 import { canChangeWhileOn, changesDisplay, createProjection, fontSizeRatioFor, physicalOverlap, projectionIssues, withoutWindow, type DisplayInfo, type ProjectionConfig, type ProjectionEnvironment, type ProjectionIssue, type ProjectorConfig, type Rect, type Seam, type Size } from "../../../types/Projection"
 import { activePopup, outputDisplay, outputs, outputState, popupData, projectionDisplays, saved, styles } from "../../stores"
 import { translateText } from "../../utils/language"
@@ -51,38 +52,13 @@ export function projectionInUse(outputId: string, states = get(outputState)): Ou
     return get(outputs)[outputId]?.enabled && state?.active === true ? state : null
 }
 
-/** `apply`: what the button that applies them can do; null when it has nothing to do */
-export type UnappliedNotice = { texts: string[]; apply: "ready" | "blocked" | null }
-
-/** what the projectors that are on do not show, and why; null: they show the settings */
-export function unappliedNotice(projection: ProjectionConfig, inUse: OutputState | null | undefined, environment: ProjectionEnvironment | null): UnappliedNotice | null {
+/** whether the projectors that are on show other settings than these, and if these can be applied; null: they show them */
+export function unapplied(projection: ProjectionConfig, inUse: OutputState | null | undefined, environment: ProjectionEnvironment | null): "ready" | "blocked" | null {
     if (!inUse?.config) return null
 
-    const displays = inUse.displays || {}
-    const isAccepted = !!environment && projectorsAccept(projection, inUse, environment)
-    const dark = environment ? withoutWindow(projection, displays) : []
-    const isReturning = (a: ProjectorConfig) => isConnected(a, environment)
-    // something else also keeps it off: then the button does not turn it on
-    const isBlocked = !isAccepted && dark.some(isReturning)
-    const isChanged = JSON.stringify(inUse.config) !== JSON.stringify(projection) || changesDisplay(projection, displays)
-
-    const texts = [
-        ...withoutPicture(
-            "no_picture_disconnected",
-            dark.filter((a) => !isReturning(a))
-        ),
-        ...withoutPicture("no_picture", isBlocked ? [] : dark.filter(isReturning)),
-        ...(isChanged || isBlocked ? [translateText("projection.unapplied")] : [])
-    ]
-    if (!texts.length) return null
-
-    const canChange = isChanged || dark.some(isReturning)
-    return { texts, apply: canChange ? (isAccepted ? "ready" : "blocked") : null }
-}
-
-function withoutPicture(text: string, projectors: ProjectorConfig[]): string[] {
-    if (!projectors.length) return []
-    return [translateText(`projection.${text}${projectors.length > 1 ? "_many" : ""}`, null, [projectors.map((a) => a.name).join(", ")])]
+    const isChanged = JSON.stringify(inUse.config) !== JSON.stringify(projection) || changesDisplay(projection, inUse.displays || {})
+    if (!isChanged) return null
+    return environment && projectorsAccept(projection, inUse, environment) ? "ready" : "blocked"
 }
 
 // about 30 times a second. Each time, the settings page is drawn again by the graphics card that also draws the projectors:
@@ -131,8 +107,8 @@ export function saveProjection(outputId: string, config: ProjectionConfig, mayAs
 }
 
 /**
- * Gives the saved settings to projectors that are on. If one goes to another display, or has to be turned on again, asks if the picture appeared.
- * Not allowed to ask: a move changes nothing, and one that is off stays off
+ * Gives the saved settings to projectors that are on. If one goes to another display, asks if the picture appeared.
+ * Not allowed to ask: a move changes nothing. One that lost its display is turned on by its return, or by `retryProjectors`
  */
 export function applyProjection(outputId: string, mayAsk = true) {
     const { enabled, projection } = get(outputs)[outputId]
@@ -146,8 +122,9 @@ export function applyProjection(outputId: string, mayAsk = true) {
         // the answer of the main process corrects it; until then the page would say that this is not applied
         outputState.update((a) => a.map((state) => (state === inUse ? { ...state, config: projection } : state)))
 
-        const turnsOn = withoutWindow(projection, displays).some((a) => isConnected(a, environment))
-        if (mayAsk && (isMoved || turnsOn)) return startProjection(outputId, projection)
+        const displayIn = (config: ProjectionConfig | undefined, id: string) => config?.projectors.find((a) => a.id === id)?.screen?.id
+        const isChosen = withoutWindow(projection, displays).some((a) => displayIn(inUse.config, a.id) !== a.screen?.id && isConnected(a, environment))
+        if (mayAsk && (isMoved || isChosen)) return startProjection(outputId, projection)
     }
     send(OUTPUT, ["SET_VALUE"], { id: outputId, key: "projection", value: projection, revision: nextRevision(outputId) })
 }
@@ -207,14 +184,15 @@ function projectorsAccept(config: ProjectionConfig, inUse: OutputState, environm
 }
 
 function isConnected({ screen }: ProjectorConfig, environment: ProjectionEnvironment | null): boolean {
-    return !environment || environment.displays.some((a) => a.id === screen?.id)
+    return !environment || !!connectedDisplay(screen, environment.displays)
 }
 
-function storeProjection(outputId: string, config: ProjectionConfig) {
+export function storeProjection(outputId: string, config: ProjectionConfig, isUnsaved = true) {
     outputs.update((a) => {
         a[outputId].projection = config
         return a
     })
+    if (!isUnsaved) return
 
     // save.ts does not watch the outputs: without this, closing the app would lose the change without a word
     hasUnsavedProjection = true
@@ -262,7 +240,7 @@ export function closeDeletedOutputs() {
 
 /**
  * From now on, the on/off button of the top bar is "on" as long as any output is on: it never says off with a picture still on a screen,
- * and one press always reaches all of them. Once, in the main window.
+ * or with projectors that will turn on when they are connected, and one press always reaches all of them. Once, in the main window.
  */
 export function keepDisplayButton() {
     outputs.subscribe(updateDisplayButton)
@@ -270,13 +248,13 @@ export function keepDisplayButton() {
 }
 
 function updateDisplayButton() {
-    const isOn = (id: string) => get(outputState).find((a) => a.id === id)?.active === true
+    const isOn = (id: string) => get(outputState).some((a) => a.id === id && (a.active === true || a.waiting))
     outputDisplay.set(Object.entries(get(outputs)).some(([id, a]) => a.enabled && isDisplayOutput(a) && isOn(id)))
 }
 
 /** other enabled outputs on the display of a projector; only a warning, it can be on purpose */
 export function sharedDisplayWarnings(outputId: string, { screen }: ProjectorConfig, allOutputs: Outputs, displays: DisplayInfo[]): string[] {
-    const display = displays.find((a) => a.id === screen?.id)
+    const display = connectedDisplay(screen, displays)
     if (!display) return []
 
     return Object.entries(allOutputs).flatMap(([id, output]) => {

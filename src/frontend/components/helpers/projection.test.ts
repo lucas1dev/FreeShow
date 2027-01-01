@@ -15,7 +15,7 @@ vi.mock("./array", () => ({ clone: structuredClone }))
 vi.mock("./output", () => ({ getCurrentStyle: () => ({}), isDisplayOutput: (a: any) => !a.invisible || !!a.projection?.enabled }))
 
 import { activePopup, outputDisplay, outputs, outputState, projectionDisplays, saved as isSaved, styles } from "../../stores"
-import { adjustProjection, applyProjection, closeDeletedOutputs, inAdjustFrame, keepCanvasSize, keepDisplayButton, keepUnsaved, onlyProjectionChanged, projectionReverted, projectionsTaken, saveProjection, setupFor, sharedDisplayWarnings, unappliedNotice, withLatestConfig } from "./projection"
+import { adjustProjection, applyProjection, closeDeletedOutputs, inAdjustFrame, keepCanvasSize, keepDisplayButton, keepUnsaved, onlyProjectionChanged, projectionReverted, projectionsTaken, saveProjection, setupFor, sharedDisplayWarnings, unapplied, withLatestConfig } from "./projection"
 
 const display = (id: number): DisplayInfo => ({ id: String(id), label: "ZH521", scaleFactor: 1, frequency: 60, bounds: { x: id * 2000, y: 0, width: 1920, height: 1080 } })
 const config = setScreen(setScreen(createProjection(), "p1", display(2)), "p2", display(3))
@@ -23,8 +23,7 @@ const boundsOf = ({ canvas }: ProjectionConfig) => ({ x: 0, y: 0, ...canvas })
 
 const saved = () => get(outputs).pano.projection!
 const state = (): OutputState | undefined => get(outputState).find((a) => a.id === "pano")
-const notice = () => unappliedNotice(saved(), state(), get(projectionDisplays))
-const isPending = () => notice()?.texts.includes("projection.unapplied") === true
+const notice = () => unapplied(saved(), state(), get(projectionDisplays))
 const channels = () => h.sent.map((a) => a.channel)
 
 // what the main process tells
@@ -89,12 +88,12 @@ describe("mudanças que os projetores ignoraram", () => {
     it("o problema some sozinho: nada é aplicado, a página avisa, e o próximo ajuste pergunta antes de trocar a tela", () => {
         saveProjection("pano", setScreen(config, "p2", display(1)))
         expect(channels()).toEqual(["SET_VALUE"]) // the main process ignores it: the FreeShow window is there
-        expect(isPending()).toBe(true)
+        expect(notice()).not.toBe(null)
 
         h.sent.length = 0
         connect(4, 1, 2, 3, 4)
         expect(h.sent).toEqual([])
-        expect(isPending()).toBe(true)
+        expect(notice()).not.toBe(null)
 
         saveProjection("pano", applyLayout(saved(), { overlap: 200 }))
         expect(channels()).toContain("PROJECTION_START")
@@ -114,12 +113,12 @@ describe("mudanças que os projetores ignoraram", () => {
 
     it("Aplicar não pergunta quando as telas são as mesmas", () => {
         turnedOn(applyLayout(config, { overlap: 200 }))
-        expect(isPending()).toBe(true)
+        expect(notice()).not.toBe(null)
 
         applyProjection("pano")
         expect(channels()).toEqual(["SET_VALUE"])
         expect(get(activePopup)).toBe(null)
-        expect(isPending()).toBe(false)
+        expect(notice()).toBe(null)
     })
 
     it("não avisa com tudo aplicado, nem com os projetores desligados", () => {
@@ -135,26 +134,25 @@ describe("um projetor sem a tela dele", () => {
         connect(1, 1, 2, 4)
         turnedOn(inUse, { p1: "2" })
     }
-    const notConnected = "projection.no_picture_disconnected P2"
-    const canReturn = "projection.no_picture P2"
 
-    it("o aviso diz por quê, e só tem o botão quando ele pode funcionar", () => {
+    it("só isso não é uma mudança a aplicar: quem avisa é outro (projectionRecovery)", () => {
         lose()
-        expect(notice()).toEqual({ texts: [notConnected], apply: null })
+        expect(notice()).toBe(null)
         connect(1, 1, 2, 3, 4)
-        expect(notice()).toEqual({ texts: [canReturn], apply: "ready" })
-        turnedOn()
         expect(notice()).toBe(null)
     })
 
-    it("uma mudança comum vale para os outros sem perguntar, e o aviso continua o mesmo", () => {
+    it("uma mudança comum vale para os outros sem perguntar, também com a tela dele de volta", () => {
         lose()
-        const wider = applyLayout(config, { overlap: 200 })
-        saveProjection("pano", wider)
-        expect(channels()).toEqual(["SET_VALUE"])
-        expect(get(activePopup)).toBe(null)
-        expect(state()?.config).toEqual(wider)
-        expect(notice()).toEqual({ texts: [notConnected], apply: null })
+        for (const overlap of [200, 300]) {
+            const wider = applyLayout(config, { overlap })
+            saveProjection("pano", wider)
+            expect(channels().pop()).toBe("SET_VALUE")
+            expect(get(activePopup)).toBe(null)
+            expect(state()?.config).toEqual(wider)
+            expect(notice()).toBe(null)
+            connect(1, 1, 2, 3, 4)
+        }
     })
 
     it("escolher outra tela para ele pergunta, como sempre", () => {
@@ -164,48 +162,19 @@ describe("um projetor sem a tela dele", () => {
         expect(get(activePopup)).toBe("confirm_projection")
     })
 
-    it("uma mudança que os projetores não aceitam aparece junto, com o botão parado", () => {
+    it("uma mudança que os projetores não aceitam avisa, com o botão parado", () => {
         lose()
         saveProjection("pano", setRegion(config, "p2", { start: 3000, size: 1920 }))
         expect(state()?.config).toEqual(config)
-        expect(notice()).toEqual({ texts: [notConnected, "projection.unapplied"], apply: "blocked" })
+        expect(notice()).toBe("blocked")
     })
 
     it("uma mudança que ainda pode ser aplicada aos outros tem o botão", () => {
         lose()
         outputs.update((a) => ({ ...a, pano: { ...a.pano, projection: { ...config, gamma: 1.8 } } }))
-        expect(notice()).toEqual({ texts: [notConnected, "projection.unapplied"], apply: "ready" })
+        expect(notice()).toBe("ready")
         applyProjection("pano")
         expect(channels()).toEqual(["SET_VALUE"])
-        expect(notice()).toEqual({ texts: [notConnected], apply: null })
-    })
-
-    it("com a tela de volta, mas com a janela do FreeShow nela, não promete o que o botão não faz", () => {
-        lose()
-        connect(3, 1, 2, 3, 4)
-        expect(notice()).toEqual({ texts: ["projection.unapplied"], apply: "blocked" })
-    })
-
-    it("vários ao mesmo tempo: os nomes ficam juntos, e cada motivo na sua linha", () => {
-        const four = [2, 3, 4, 5].reduce((a, id, i) => setScreen(a, `p${i + 1}`, display(id)), applyLayout(config, { count: 4 }))
-        outputs.update((a) => ({ ...a, pano: { ...a.pano, projection: four } }))
-        turnedOn(four, { p1: "2" })
-        connect(1, 1, 2)
-        expect(notice()).toEqual({ texts: ["projection.no_picture_disconnected_many P2, P3, P4"], apply: null })
-        connect(1, 1, 2, 3, 4)
-        expect(notice()).toEqual({ texts: ["projection.no_picture_disconnected P4", "projection.no_picture_many P2, P3"], apply: "ready" })
-    })
-
-    it("antes de saber quais telas existem, não diz o motivo", () => {
-        lose()
-        projectionDisplays.set(null)
-        expect(notice()).toBe(null)
-    })
-
-    it("um projetor ainda sem tela escolhida não entra nele", () => {
-        const three = applyLayout(config, { count: 3 })
-        outputs.update((a) => ({ ...a, pano: { ...a.pano, projection: three } }))
-        turnedOn(three)
         expect(notice()).toBe(null)
     })
 })
@@ -283,6 +252,13 @@ describe("botão da barra superior", () => {
             states(pano, other)
             expect(get(outputDisplay)).toBe(on)
         }
+    })
+
+    it("fica ligado enquanto os projetores esperam para serem conectados: desligar acaba com a espera", () => {
+        outputState.set([{ id: "pano", active: false, waiting: true }])
+        expect(get(outputDisplay)).toBe(true)
+        turnedOff()
+        expect(get(outputDisplay)).toBe(false)
     })
 
     it("não conta uma saída desativada, nem uma só de rede", () => {
@@ -469,22 +445,18 @@ describe("ajuste contínuo", () => {
         expect(saved()).toMatchObject({ blackLevel: 0.1, seams: [{ start: 1700 }] })
     })
 
-    it("não reabre um projetor que perdeu a janela, nem pergunta: os outros o seguem, o aviso fica, e só Aplicar o liga", () => {
+    it("não reabre um projetor que perdeu a janela, nem pergunta: e os outros o seguem", () => {
         turnedOn(config, { p1: "2" })
         for (let i = 1; i <= 5; i++) {
             drag(1640 + i)
             nextFrame(40)
             expect(state()?.config).toEqual(saved())
             turnedOn(saved(), { p1: "2" }) // the answer
-            expect(notice()).toEqual({ texts: ["projection.no_picture P2"], apply: "ready" })
+            expect(notice()).toBe(null)
         }
         expect(channels()).toEqual(Array(5).fill("SET_VALUE"))
         expect(saved().seams[0].start).toBe(1645)
         expect(get(activePopup)).toBe(null)
-
-        applyProjection("pano")
-        expect(h.sent.pop()).toMatchObject({ channel: "PROJECTION_START", data: { config: saved() } })
-        expect(get(activePopup)).toBe("confirm_projection")
     })
 
     it("o que só a página mostra segue o mesmo ritmo, contando os dois juntos", () => {
@@ -552,7 +524,7 @@ describe("resposta atrasada do processo principal", () => {
             [states[240], third]
         ] as const) {
             answer(inUse, revision)
-            expect(isPending()).toBe(false)
+            expect(notice()).toBe(null)
             expect(get(outputs).pano.bounds).toEqual(boundsOf(states[240]))
         }
         expect(h.sent.filter((a) => a.channel === "UPDATE_BOUNDS")).toHaveLength(3)
@@ -561,14 +533,14 @@ describe("resposta atrasada do processo principal", () => {
     it("nem uma de antes do primeiro ajuste, que não traz número", () => {
         saveProjection("pano", states[200])
         answer(config)
-        expect(isPending()).toBe(false)
+        expect(notice()).toBe(null)
     })
 
     it("mas a que responde ao último ajuste vale: recusado, a página avisa", () => {
         saveProjection("pano", states[200])
         saveProjection("pano", states[220])
         answer(config, revisions()[1])
-        expect(isPending()).toBe(true)
+        expect(notice()).not.toBe(null)
     })
 
     it("uma atrasada ainda conta que um projetor perdeu a tela, ou que tudo desligou", () => {

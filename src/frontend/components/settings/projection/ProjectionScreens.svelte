@@ -1,10 +1,12 @@
 <script lang="ts">
-    import { MAX_CANVAS, MAX_PROJECTORS, MIN_PROJECTORS, MIN_REGION, MIN_SEAM, applyLayout, axis, blockingIssues, isAutoLayout, physicalOverlap, projectionIssues, setRegion, setScreen, type ProjectionConfig, type ProjectorConfig } from "../../../../types/Projection"
+    import { MAX_CANVAS, MAX_PROJECTORS, MIN_PROJECTORS, MIN_REGION, MIN_SEAM, applyLayout, axis, blockingIssues, isAutoLayout, physicalOverlap, projectionIssues, setRegion, type ProjectionConfig, type ProjectorConfig } from "../../../../types/Projection"
+    import { chooseDisplay, connectedDisplay, reconnects } from "../../../../types/projectionDisplays"
     import { outputs, outputState, projectionDisplays } from "../../../stores"
     import { translateText } from "../../../utils/language"
     import { confirmCustom } from "../../../utils/popup"
     import { toggleOutputs } from "../../helpers/output"
     import { displayDetails, identifyDisplays, issueText, projectionInUse, projectorLabel, saveProjection, sharedDisplayWarnings, sizeLabel, startProjection, visibleSeams } from "../../helpers/projection"
+    import { canTurnOn, lostProjectors, retryProjectors } from "../../helpers/projectionRecovery"
     import T from "../../helpers/T.svelte"
     import InputRow from "../../input/InputRow.svelte"
     import Title from "../../input/Title.svelte"
@@ -21,11 +23,14 @@
     export let projection: ProjectionConfig
 
     $: enabled = !!$outputs[outputId]?.enabled
-    $: inUse = enabled ? projectionInUse(outputId, $outputState) : null
+    $: state = enabled ? $outputState.find((a) => a.id === outputId) : null
+    $: isOn = !!state && (!!projectionInUse(outputId, $outputState) || !!state.waiting)
+    // while it waits for the first one, there is nothing to try
+    $: canRetry = isOn && !state?.waiting && lostProjectors(projection, state, $projectionDisplays).length > 0
 
     $: displays = $projectionDisplays?.displays || []
     $: issues = $projectionDisplays ? projectionIssues(projection, $projectionDisplays) : []
-    $: isReady = !!$projectionDisplays && !blockingIssues(issues).length
+    $: isReady = canTurnOn(projection, $projectionDisplays)
 
     $: ({ start, size, cross, crossSize } = axis(projection))
     $: isManual = projection.layout === "manual"
@@ -80,16 +85,28 @@
 
     // DISPLAYS
 
+    // its id may belong to another display now
+    const NOT_CONNECTED = "not_connected"
+
     function displayOptions({ screen }: ProjectorConfig, connected: typeof displays) {
         const options = connected.map((a, i) => ({ value: a.id, label: displayDetails(a, i, "name") }))
-        if (screen && !connected.some((a) => a.id === screen.id)) options.push({ value: screen.id, label: `${screen.label} · ${translateText("projection.not_connected")}` })
+        if (screen && !connectedDisplay(screen, connected)) options.push({ value: NOT_CONNECTED, label: `${screen.label} · ${translateText("projection.not_connected")}` })
         return options
+    }
+
+    function selectedDisplay({ screen }: ProjectorConfig, connected: typeof displays): string {
+        return connectedDisplay(screen, connected)?.id || (screen ? NOT_CONNECTED : "")
     }
 
     function changeDisplay({ id, screen }: ProjectorConfig, displayId: string) {
         const display = displays.find((a) => a.id === displayId)
-        if (display && display.id !== screen?.id) saveProjection(outputId, setScreen(projection, id, display))
+        if (display && display.id !== connectedDisplay(screen, displays)?.id) saveProjection(outputId, chooseDisplay(projection, id, display, displays))
     }
+
+    // LOST
+
+    $: count = projection.projectors.length > 2 ? "_many" : ""
+    $: lossOptions = (["keep", "fit"] as const).map((value) => ({ value, label: translateText(`projection.on_lost_${value}${count}`) }))
 </script>
 
 <ProjectionPreview {outputId} {projection} />
@@ -119,7 +136,7 @@
     {#each projection.projectors as projector, i (projector.id)}
         <div class="projector">
             <InputRow>
-                <MaterialDropdown style={isManual ? "flex: 2.4;" : ""} label={projectorLabel(projection, i)} value={projector.screen?.id || ""} options={displayOptions(projector, displays)} on:change={(e) => changeDisplay(projector, e.detail)} />
+                <MaterialDropdown style={isManual ? "flex: 2.4;" : ""} label={projectorLabel(projection, i)} value={selectedDisplay(projector, displays)} options={displayOptions(projector, displays)} on:change={(e) => changeDisplay(projector, e.detail)} />
                 {#if isManual}
                     <MaterialNumberInput style="flex: 1;" label="projection.start (px)" value={projector.region[start]} max={MAX_CANVAS - projector.region[size]} maxDecimals={0} on:change={(e) => changeRegion(projector, { start: e.detail })} applyOnRelease />
                     <MaterialNumberInput style="flex: 1;" label="edit.{size} (px)" value={projector.region[size]} min={MIN_REGION} max={MAX_CANVAS - projector.region[start]} maxDecimals={0} on:change={(e) => changeRegion(projector, { size: e.detail })} applyOnRelease />
@@ -136,6 +153,11 @@
     {/each}
 </div>
 
+<InputRow style="margin-top: 15px;">
+    <MaterialDropdown label="projection.on_lost" value={projection.onLost} options={lossOptions} on:change={(e) => saveProjection(outputId, { ...projection, onLost: e.detail })} />
+    <MaterialToggleSwitch label="projection.reconnect" checked={reconnects(projection)} on:change={(e) => saveProjection(outputId, { ...projection, reconnect: e.detail })} />
+</InputRow>
+
 <UnappliedNotice {outputId} {projection} />
 
 <div class="buttons">
@@ -143,10 +165,17 @@
         <T id="settings.identify_screens" />
     </MaterialButton>
 
-    {#if inUse}
-        <MaterialButton variant="contained" icon="stop" on:click={() => toggleOutputs([outputId], { state: false })}>
-            <T id="projection.turn_off" />
-        </MaterialButton>
+    {#if isOn}
+        <div>
+            <MaterialButton variant={canRetry ? "outlined" : "contained"} icon="stop" on:click={() => toggleOutputs([outputId], { state: false })}>
+                <T id="projection.turn_off" />
+            </MaterialButton>
+            {#if canRetry}
+                <MaterialButton variant="contained" icon="refresh" on:click={() => retryProjectors(outputId)}>
+                    <T id="projection.try_again" />
+                </MaterialButton>
+            {/if}
+        </div>
     {:else}
         <MaterialButton variant="contained" icon="play" disabled={!enabled || !isReady} on:click={() => startProjection(outputId, projection)}>
             <T id="projection.turn_on" />
@@ -199,5 +228,9 @@
         display: flex;
         justify-content: space-between;
         margin: 15px 0;
+    }
+    .buttons > div {
+        display: flex;
+        gap: 10px;
     }
 </style>

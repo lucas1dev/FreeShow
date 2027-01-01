@@ -7,6 +7,7 @@ import { getAllActiveOutputIds, getAllNormalOutputs, updateSyncedOutputs } from 
 import { keepStandby } from "../components/helpers/presentation"
 import { closeDeletedOutputs, keepCanvasSize, keepDisplayButton, keepUnsaved, onlyProjectionChanged } from "../components/helpers/projection"
 import { keepPatternInSettings } from "../components/helpers/projectionPatterns"
+import { keepDisplaysFound } from "../components/helpers/projectionRecovery"
 import { loadShows } from "../components/helpers/setShow"
 import { getShowCacheId, syncCachedShows, updateCachedShow, updateCachedShows, updateShowsList } from "../components/helpers/show"
 import {
@@ -195,6 +196,7 @@ export function storeSubscriber() {
     })
 
     keepUnsaved()
+    keepDisplaysFound()
     keepCanvasSize()
     keepDisplayButton()
     closeDeletedOutputs()

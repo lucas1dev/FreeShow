@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { createProjection, setScreen, type DisplayInfo, type ProjectionConfig } from "./Projection"
-import { connectedDisplay, pictureFor, rebindDisplays } from "./projectionDisplays"
+import { chooseDisplay, connectedDisplay, pictureFor, rebindDisplays } from "./projectionDisplays"
 
 const display = (id: number, x: number, label = "ZH521", size = { width: 1920, height: 1080 }): DisplayInfo => ({ id: String(id), label, scaleFactor: 1, frequency: 60, bounds: { x, y: 0, ...size } })
 const operator = display(1, 0, "DELL")
@@ -122,6 +122,29 @@ describe("achar de novo a tela de cada projetor", () => {
     it("um projetor sem tela escolhida, ou simulado, continua sem", () => {
         const partly = setScreen(config, "p2", null)
         expect(rebindDisplays(partly, [operator, left, right], "1")).toBe(partly)
+    })
+})
+
+describe("escolher a tela de um projetor", () => {
+    const screens = (config: ProjectionConfig) => config.projectors.map((a) => a.screen?.id)
+    const all = [operator, left, right]
+
+    it("a do outro projetor: os dois trocam, cada um com o tamanho da sua, e a calibração fica", () => {
+        const small = display(3, 3840, "ZH521", { width: 1280, height: 720 })
+        const mixed = setScreen(config, "p2", small)
+        const swapped = chooseDisplay(mixed, "p1", small, [operator, left, small])
+        expect(screens(swapped)).toEqual(["3", "2"])
+        expect(swapped.projectors.map((a) => a.output.width)).toEqual([1280, 1920])
+        expect(chooseDisplay(swapped, "p1", left, [operator, left, small])).toEqual(mixed)
+
+        const same = chooseDisplay(config, "p2", left, all)
+        expect(screens(same)).toEqual(["3", "2"])
+        expect(same.projectors.map((a) => [a.region, a.corners])).toEqual(config.projectors.map((a) => [a.region, a.corners]))
+    })
+
+    it("uma livre, ou ainda sem nenhuma: só muda a dele", () => {
+        expect(screens(chooseDisplay(config, "p1", display(5, 9000), all))).toEqual(["5", "3"])
+        expect(screens(chooseDisplay(setScreen(config, "p1", null), "p1", right, all))).toEqual(["3", "3"])
     })
 })
 

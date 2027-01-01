@@ -133,7 +133,8 @@ export function toggleOutputs(outputIds: string[] | null = null, options: { forc
 
     const visibleOutputs = sortedOutputList.filter(isDisplayOutput)
     const primaryVisibleId = visibleOutputs[0]?.id || outputIds[0]
-    const currentOutputState = !!get(outputState).find((a) => a.id === primaryVisibleId)?.active
+    const primaryState = get(outputState).find((a) => a.id === primaryVisibleId)
+    const currentOutputState = !!(primaryState?.active || primaryState?.waiting)
     const state = typeof options.state === "boolean" ? options.state : options.force || !(visibleOutputs.length === 1 ? currentOutputState : get(outputDisplay))
 
     const autoPosition = options.force ? false : sortedOutputList.length === 1 && !sortedOutputList[0].forcedResolution?.width
