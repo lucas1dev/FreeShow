@@ -243,9 +243,11 @@ export async function promptCustom(prompt: string, inputType: string = "text", m
 // Enter to submit
 
 let activeSubmit: (() => void) | null = null
+let openedAt = 0
 
 export function registerPopupSubmit(submit: () => void) {
     activeSubmit = submit
+    openedAt = performance.now()
 
     onDestroy(() => {
         if (activeSubmit === submit) activeSubmit = null
@@ -254,6 +256,8 @@ export function registerPopupSubmit(submit: () => void) {
 
 export function triggerPopupSubmit(e?: KeyboardEvent): boolean {
     if (!activeSubmit) return false
+    // the key that opened the popup gets here too, after it: it would answer a question that nobody saw
+    if (e && e.timeStamp <= openedAt) return false
 
     const target = e?.target as HTMLElement | null
     if (target?.closest("textarea, [contenteditable='true'], button, [role], .editItem")) return false
