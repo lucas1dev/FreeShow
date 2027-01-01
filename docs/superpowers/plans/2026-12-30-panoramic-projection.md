@@ -542,16 +542,18 @@ O pedido cresceu durante o CP4: guardar a configuração de **qualquer** saída,
 **Files:** `src/types/savedOutputs.ts` (regras puras, com testes), `src/frontend/components/helpers/savedOutputs.ts`, `src/frontend/components/main/popups/SavedOutputs.svelte`, botão no título em `Settings.svelte`. A lista fica em `savedOutputs`, nas configurações locais, e não é sincronizada pela nuvem.
 
 ```ts
-export type SavedOutput = { id: string; outputId?: string; updatedAt: number; setup: OutputSetup; style?: Styles }
+export type SavedOutput = { id: string; outputId?: string; updatedAt: number; setup: OutputSetup; style?: Styles; audio?: OutputAudio }
 export function setupOf(output: Output): OutputSetup // sem o que está no ar
-export function isSameSetup(a: OutputSetup, b: OutputSetup): boolean
-export function venueFor(current: ProjectionConfig, saved: SavedOutput[], environment: ProjectionEnvironment): SavedOutput | null
+export function isSameSetup(saved: OutputSetup, current: OutputSetup, environment?: ProjectionEnvironment | null): boolean
+export function venueFor(current: ProjectionConfig, saved: SavedOutput[], environment: ProjectionEnvironment, mayGrow?: boolean): SavedOutput | null
 ```
 
-- [x] Salvar, salvar como nova, salvar e fechar, abrir, duplicar e excluir. A cópia leva o estilo junto, para o caso de ele ser excluído depois.
+- [x] Salvar, salvar como nova, salvar e fechar, abrir, duplicar e excluir. A cópia leva o estilo junto, na última versão dele, para o caso de ser excluído depois. Uma saída de rede leva também as ligações de áudio.
 - [x] Uma saída fechada volta com o mesmo id: o que estava ligado a ela continua valendo.
 - [x] Abrir um local numa aba panorâmica troca o que está nela. As outras saídas abrem em aba própria.
-- [x] Reconhecer o local pelas telas: só com os projetores desligados, tudo salvo e um único local compatível. Nos outros casos, só avisa.
+- [x] Salvar e fechar uma saída ligada ou transmitindo pergunta antes.
+- [x] Dois locais podem usar o mesmo estilo com telas virtuais de tamanhos diferentes: o tamanho do texto segue o que está aberto, a não ser que tenha sido escolhido à mão.
+- [x] Reconhecer o local pelas telas: só sem imagem na parede, com tudo salvo e um único local compatível. Nos outros casos, só avisa. Se a projeção estava esperando pelos projetores, o local reconhecido já abre ligado. Um local aberto assim, e ainda desligado, dá lugar a outro com mais projetores, porque eles não ligam todos ao mesmo tempo. Com imagem na parede, só avisa.
 - [x] Perguntar antes de perder ajustes: cortes da emenda, início e tamanho de cada projetor, cantos e malha.
 - [x] Uma validação só para valores salvos: `validProjection`.
 - [x] O Enter que abre uma pergunta não responde mais "Sim" a ela. Valia para qualquer popup do FreeShow.
@@ -560,7 +562,8 @@ export function venueFor(current: ProjectionConfig, saved: SavedOutput[], enviro
 
 **Files:** `src/types/projectionDisplays.ts` (regras puras, com testes), `src/electron/output/helpers/ProjectionWindows.ts`, `ProjectionControl.ts`, `src/frontend/components/helpers/projectionRecovery.ts`, `LossBanner.svelte`.
 
-- [x] O id de uma tela só vale junto com o nome. Sem ele, a tela é achada por nome, lugar e tamanho. A tela do operador só é usada quando não há dúvida.
+- [x] O id de uma tela só vale junto com o nome, e só para telas vistas desde que o FreeShow abriu. Fora isso, telas iguais são achadas pela ordem em que estavam, quando todas estão ligadas; faltando alguma, por lugar, id, nome e tamanho. A tela do operador só é usada quando não há dúvida.
+- [x] Dois projetores iguais, ligados um de cada vez: o sistema pode pôr o primeiro no lugar do outro, e com um só não há como saber. Até todos terem ligado juntos uma vez, quem é quem é um palpite (`screen.found`), conferido de novo a cada projetor que liga. Por isso, o lugar salvo só muda com todos ligados, e a escolha feita à mão vale mais do que o palpite. Ela pode ser feita com a projeção ligada, com a pergunta de sempre.
 - [x] Um projetor sem tela não impede os outros de ligar nem de receber ajustes. Quando a tela volta, ele liga sozinho e sem pergunta.
 - [x] Sem nenhuma tela, a projeção espera. "Reconectar sozinho" desliga esse comportamento, e "Tentar de novo" faz o mesmo à mão.
 - [x] "Se um projetor cair": manter a metade que funciona, ou a imagem inteira no único que sobrou.
