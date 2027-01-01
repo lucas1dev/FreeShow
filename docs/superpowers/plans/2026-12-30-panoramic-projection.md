@@ -362,18 +362,7 @@ Encontradas nas revisões e deixadas de propósito para a tarefa que mexe no mes
 
 | Tarefa | Pendência |
 |---|---|
-| 10 | Perguntar antes de perder ajustes: mudar a sobreposição ou o número de projetores refaz a emenda, e tirar um projetor apaga a tela, os cantos e a malha dele. "Redefinir malha" também não pergunta |
-| 10 | Uma regra só para valores salvos inválidos: hoje `validBlending` e `validGeometry` são separadas, e nenhuma confere `gain` |
-| 11 | Um ajuste feito enquanto a saída é recriada se perde, e a tela diz que foi aplicado |
 | 12 | Decidir se o app desliga o bloqueio de WebGL do Chromium: hoje, duas falhas da placa de vídeo em 2 minutos deixam os projetores pretos por até 2 minutos |
-| 11 | Reabrir a tela que voltou precisa de caminho próprio: `ProjectionWindows.update` recusa troca de tela |
-| 11 | "Voltar agora" não desfaz quando "Aplicar" só reabriu um projetor que tinha perdido a janela |
-| 11 | Com um projetor sem tela, desligar a saída impede ligar de novo até a tela voltar |
-| 11 | A tela voltou e o projetor segue desligado: qualquer mudança na etapa 1 liga esse projetor e faz a pergunta. Deveria ligar só em "Aplicar" |
-| 11 | A janela do FreeShow está na tela que voltou: o aviso não diz o motivo fora da etapa 1 |
-| 11 | A tela antiga volta durante a pergunta de 15 s: ao desfazer, um projetor que estava desligado pode ficar ligado |
-| 11 | Antes: tirar de `OutputVisibility` as funções de tentar, reverter e informar o estado da projeção |
-| 11 | Uma confirmação de quadro atrasada pode chegar a uma conexão nova: no pior caso, um quadro cortado |
 | 12 | `show` não confere se há textura compartilhada; sem ela, os projetores ficam pretos |
 | 12 | Teste automático com duas saídas panorâmicas iguais e um padrão de teste em só uma |
 | Antes do CP4 | Na medida do Mac mini, olhar a queda de 60 para cerca de 59,5 quadros por segundo depois de 40 s. Acontece também sem ajuste de geometria |
@@ -546,45 +535,37 @@ it("um ponto da malha move só a vizinhança", () => {
 
 ## CP4: pronto para um culto
 
-### Task 10: Calibração por local (tela 10)
+### Task 10: Saídas salvas e calibração por local (tela 10)
 
-**Files:**
-- Create: `src/frontend/components/main/popups/ProjectionVenues.svelte`, `src/types/projectionVenues.ts`
-- Modify: `src/frontend/stores.ts`, `src/types/Save.ts`, `src/frontend/utils/save.ts`, `src/frontend/utils/updateSettings.ts`, `src/frontend/utils/popup.ts`
-- Test: `src/types/projectionVenues.test.ts`
+O pedido cresceu durante o CP4: guardar a configuração de **qualquer** saída, fechar, abrir outra e excluir a guardada, o que o FreeShow original não tem. Por isso existe uma lista só. Um **local** é uma saída panorâmica salva.
 
-**Interfaces:**
-- Produces:
+**Files:** `src/types/savedOutputs.ts` (regras puras, com testes), `src/frontend/components/helpers/savedOutputs.ts`, `src/frontend/components/main/popups/SavedOutputs.svelte`, botão no título em `Settings.svelte`. A lista fica em `savedOutputs`, nas configurações locais, e não é sincronizada pela nuvem.
 
 ```ts
-export type ProjectionVenue = { id: string; name: string; config: ProjectionConfig; updatedAt: number }
-export function matchVenue(venues: ProjectionVenue[], displays: DisplayInfo[]): ProjectionVenue | null
-export function matchDisplay(screen: ProjectorConfig["screen"], displays: DisplayInfo[], used: string[]): DisplayInfo | null
+export type SavedOutput = { id: string; outputId?: string; updatedAt: number; setup: OutputSetup; style?: Styles }
+export function setupOf(output: Output): OutputSetup // sem o que está no ar
+export function isSameSetup(a: OutputSetup, b: OutputSetup): boolean
+export function venueFor(current: ProjectionConfig, saved: SavedOutput[], environment: ProjectionEnvironment): SavedOutput | null
 ```
 
-- [ ] **Step 1: Testes que falham.** `matchDisplay` acha por id; sem id, por nome e resolução; dois ZH521 iguais não recebem a mesma tela. `matchVenue` devolve `null` quando dois locais servem, para o operador escolher.
-- [ ] **Step 2: Implementar e ver passar.** Run: `npx vitest run --config config/testing/vitest.config.ts src/types/projectionVenues.test.ts`
-- [ ] **Step 3: Salvar.** `projectionVenues` fica nas configurações locais, junto de `outputs`, e não é sincronizada pela nuvem: depende da máquina.
-- [ ] **Step 4: Montar o popup.** Excluir pede confirmação e é bloqueado no local em uso.
-- [ ] **Step 5: Commit** `feat(projection): venue calibrations`
+- [x] Salvar, salvar como nova, salvar e fechar, abrir, duplicar e excluir. A cópia leva o estilo junto, para o caso de ele ser excluído depois.
+- [x] Uma saída fechada volta com o mesmo id: o que estava ligado a ela continua valendo.
+- [x] Abrir um local numa aba panorâmica troca o que está nela. As outras saídas abrem em aba própria.
+- [x] Reconhecer o local pelas telas: só com os projetores desligados, tudo salvo e um único local compatível. Nos outros casos, só avisa.
+- [x] Perguntar antes de perder ajustes: cortes da emenda, início e tamanho de cada projetor, cantos e malha.
+- [x] Uma validação só para valores salvos: `validProjection`.
+- [x] O Enter que abre uma pergunta não responde mais "Sim" a ela. Valia para qualquer popup do FreeShow.
 
 ### Task 11: Desconexão e retorno (tela 11)
 
-**Files:**
-- Modify: `src/electron/output/helpers/ProjectionWindows.ts`, `OutputLifecycle.ts:52-66`, `ProjectionPanel.svelte`
-- Test: `src/electron/output/helpers/projectionRecovery.test.ts`
+**Files:** `src/types/projectionDisplays.ts` (regras puras, com testes), `src/electron/output/helpers/ProjectionWindows.ts`, `ProjectionControl.ts`, `src/frontend/components/helpers/projectionRecovery.ts`, `LossBanner.svelte`.
 
-**Interfaces:**
-- Consumes: `matchDisplay`
-- Produces: `planRecovery(config: ProjectionConfig, displays: DisplayInfo[], open: string[]): { open: { projectorId: string; display: DisplayInfo }[]; close: string[]; lost: string[] }`
-
-- [ ] **Step 1: Testes que falham.** Tela de P2 some: `close: ["p2"]`, `lost: ["p2"]`, P1 intocado. P2 volta com id novo e mesmo nome: `open` contém P2. As duas telas trocam de id entre si: nenhuma janela é aberta na tela do operador.
-- [ ] **Step 2: Implementar e ver passar.** `display-added` espera 1 s, como já faz `restoreAllOutputBounds`.
-- [ ] **Step 3: Aplicar `onLost`.** Em `"fit"`, o projetor que sobrou mostra a tela virtual inteira, sem mesclagem. Em `"keep"`, mantém a metade dele, com a mesclagem.
-- [ ] **Step 4: Avisar o operador.** Texto: "P2 desconectado", com o cabo e o adaptador USB-C como o que conferir.
-  Se todos os projetores caírem, o botão da barra superior precisa mostrar o estado real. `syncDisplays` e `update` enviam `OUTPUT_STATE` quando a última janela fecha e quando a primeira volta.
-- [ ] **Step 5: Teste físico.** Puxar o cabo HDMI três vezes durante um vídeo. P1 não pisca e P2 volta sozinho em até 5 s.
-- [ ] **Step 6: Commit** `feat(projection): survive a lost projector`
+- [x] O id de uma tela só vale junto com o nome. Sem ele, a tela é achada por nome, lugar e tamanho. A tela do operador só é usada quando não há dúvida.
+- [x] Um projetor sem tela não impede os outros de ligar nem de receber ajustes. Quando a tela volta, ele liga sozinho e sem pergunta.
+- [x] Sem nenhuma tela, a projeção espera. "Reconectar sozinho" desliga esse comportamento, e "Tentar de novo" faz o mesmo à mão.
+- [x] "Se um projetor cair": manter a metade que funciona, ou a imagem inteira no único que sobrou.
+- [x] Escolher para um projetor a tela de outro troca as duas.
+- [ ] **Teste físico.** Puxar o cabo HDMI três vezes durante um vídeo. P1 não pisca e P2 volta sozinho.
 
 **➡ CHECKPOINT 4:** um voluntário calibra do zero só com o app. Depois, ensaio de duas horas com os slides e vídeos de um culto real.
 

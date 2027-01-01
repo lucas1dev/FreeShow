@@ -100,7 +100,7 @@ Descartei uma largura por projetor. Com 288 px no P1 e 144 px no P2, a emenda fi
 
 ### Dados
 
-`Output.projection?: ProjectionConfig`. O campo antigo `blending` não muda. As calibrações por local ficam numa store nova, `projectionVenues`.
+`Output.projection?: ProjectionConfig`. O campo antigo `blending` não muda. As saídas salvas, de qualquer tipo, ficam numa store nova, `savedOutputs`. Uma calibração por local é uma saída panorâmica salva.
 
 Uso o nome **Local** na interface porque **Perfis** já existe no FreeShow com outro sentido.
 
@@ -115,7 +115,7 @@ Uso o nome **Local** na interface porque **Perfis** já existe no FreeShow com o
 | 06 Mesclagem | Início e fim da emenda com alças, corte de cada projetor em px, curva, gama, preto e brilho por projetor |
 | 07 e 08 Verificação | Seis padrões de teste e cinco conferências na parede |
 | 09 Confirmação | Sem resposta em 15 s, volta à configuração anterior |
-| 10 Calibração por local | Salvar, duplicar e reconhecer pelas telas conectadas |
+| 10 Saídas salvas | Salvar, fechar, abrir, duplicar e excluir qualquer saída. As panorâmicas são reconhecidas pelas telas conectadas |
 | 11 Desconectado | Diz o que caiu, o que conferir, e reconecta sozinho |
 
 Barra do topo, para todas as saídas (pedido depois do CP3):
