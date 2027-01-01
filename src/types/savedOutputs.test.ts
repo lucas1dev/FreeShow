@@ -36,6 +36,12 @@ describe("mudou desde que foi guardada?", () => {
         expect(isSameSetup(setup, setupOf(output({ projection: projectionOn(display(7, 0), display(8, 1920)) })))).toBe(true)
     })
 
+    it("o que já vem ligado conta quando é desligado, e a tela vem da posição", () => {
+        const before = setupOf(output())
+        expect(isSameSetup(before, setupOf(output({ alwaysOnTop: true, screen: "2" })))).toBe(true)
+        expect(isSameSetup(before, setupOf(output({ alwaysOnTop: false })))).toBe(false)
+    })
+
     it("sim: qualquer ajuste, outro estilo, outra tela", () => {
         for (const changed of [{ name: "B" }, { style: "b" }, { ndi: true }, { projection: { ...projection, gamma: 1.5 } }, { projection: { ...projection, reconnect: false } }, { projection: projectionOn(display(2, 1920), display(3, 3840, "EB-L200")) }]) {
             expect(isSameSetup(setup, setupOf(output({ projection, ...changed })))).toBe(false)
@@ -69,6 +75,13 @@ describe("o local pelas telas", () => {
         const three = [display(7, 1920, "EB-L200"), display(8, 3840, "EB-L200"), display(9, 5760, "EB-L200")]
         expect(at(temple, [...entries, saved("hall", hall)], ...three)).toBe("hall")
         expect(at(temple, [...entries, saved("chapel 2", chapel)], ...three)).toBe(null)
+    })
+
+    it("o atual foi aberto sozinho: dá lugar a um com mais projetores, e só a um assim", () => {
+        const two = [display(7, 1920, "EB-L200"), display(8, 3840, "EB-L200")]
+        const grow = (displays: DisplayInfo[], list: SavedOutput[]) => venueFor(chapel, list, { displays: [operator, ...displays], operatorDisplayId: "1", windowed: false }, true)?.id ?? null
+        expect(grow([...two, display(9, 5760, "EB-L200")], [...entries, saved("hall", hall)])).toBe("hall")
+        expect(grow(two, [...entries, saved("hall", hall), saved("chapel 2", chapel)])).toBe(null)
     })
 
     it("a tela do operador não conta como projetor", () => {

@@ -2029,6 +2029,7 @@
         "not_saved": "The changes in $1 were not saved and will be lost.",
         "turns_off": "$1 is on and will turn off.",
         "confirm_open": "Open $1 anyway?",
+        "confirm_close": "Save and close $1 anyway?",
         "confirm_delete": "Delete $1 from the saved outputs?",
         "stays_open": "The output that is open stays open.",
         "projectors": "$1 projectors",

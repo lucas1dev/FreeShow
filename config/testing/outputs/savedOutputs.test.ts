@@ -158,20 +158,43 @@ test("a panoramic output opens what was saved for the displays that are connecte
         await show(venues.Chapel)
     })
 
-    await test.step("while it is on nothing changes by itself, and changing it asks first", async () => {
+    await test.step("on, and then the displays are the ones of the other place: it opens, and is on there", async () => {
         await connectDisplays(app, { left: 41, right: 42 })
-        await toastSays("Temple was saved for the screens that are connected.")
-        await expect(label).toHaveText("Venue: Chapel")
-        await open()
-        await expect(entry("Temple")).toContainText("2 projectors · 3552 × 1080 · 4 corners")
-        await entry("Temple").locator("button").first().click()
-        await popup.getByText("Chapel is on and will turn off.").waitFor()
-        await popup.getByRole("button", { name: "Yes" }).click()
+        await toastSays("Venue recognized by the screens: Temple.")
         await expect(label).toHaveText("Venue: Temple")
-        await expect.poll(() => readProjectors([]).then((a) => a.length)).toBe(0)
-        await turnOn()
         await show(venues.Temple)
+        await expect(popup).toHaveCount(0)
+        await expect(button("Turn off projectors")).toBeVisible()
+    })
+
+    await test.step("changing one that is on asks first, and the other one does not turn on by itself", async () => {
+        await open()
+        await expect(entry("Chapel")).toContainText("2 projectors · 3552 × 1080 · 4 corners")
+        await entry("Chapel").locator("button").first().click()
+        await popup.getByText("Temple is on and will turn off.").waitFor()
+        await popup.getByRole("button", { name: "No", exact: true }).click()
+        await popup.getByRole("button", { name: "Save and close" }).click()
+        await popup.getByText("Save and close Temple anyway?").waitFor()
+        await popup.getByRole("button", { name: "No", exact: true }).click()
+        await close()
+        await show(venues.Temple)
+
         await button("Turn off projectors").click()
+        await expect.poll(() => readProjectors([]).then((a) => a.length)).toBe(0)
+    })
+
+    await test.step("identical projectors that change places are a change to save", async () => {
+        const screenOf = (projector: string) => main.locator(".dropdown, .textfield").filter({ hasText: projector }).first()
+        const number = /Screen \d+ · ZH521/
+        const other = (await screenOf("P2 · Right").innerText()).match(number)![0]
+        await screenOf("P1 · Left").click()
+        await main.getByRole("option", { name: other }).click()
+        await expect(screenOf("P1 · Left")).toContainText(other)
+        await expect(label).toHaveText("Venue: Temple (changed)")
+        await open()
+        await popup.getByRole("button", { name: "Save Temple" }).click()
+        await close()
+        await expect(label).toHaveText("Venue: Temple")
     })
 
     await test.step("changes that were not saved are not taken away", async () => {

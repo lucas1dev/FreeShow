@@ -307,15 +307,15 @@ function fitToCanvas() {
             a[id].bounds = bounds
             return a
         })
-        updateFontSizeRatio(style || "", previous, bounds)
+        fitFontSize(style || "", bounds, [previous])
         if (enabled) send(OUTPUT, ["UPDATE_BOUNDS"], { id, bounds })
     })
 }
 
-// a value changed by hand stays
-function updateFontSizeRatio(styleId: string, previous: Size, canvas: Size) {
+/** `previous`: the canvases it may have been made for. A value that is for none of them was changed by hand, and stays */
+export function fitFontSize(styleId: string, canvas: Size, previous: Size[]) {
     const aspectRatio = get(styles)[styleId]?.aspectRatio
-    if (!aspectRatio?.outputResolutionAsRatio || aspectRatio.fontSizeRatio !== fontSizeRatioFor(previous)) return
+    if (!aspectRatio?.outputResolutionAsRatio || !previous.some((a) => aspectRatio.fontSizeRatio === fontSizeRatioFor(a))) return
 
     const fontSizeRatio = fontSizeRatioFor(canvas)
     if (fontSizeRatio === aspectRatio.fontSizeRatio) return

@@ -1,6 +1,6 @@
 <script lang="ts">
     import SmartSettings from "../../ai/components/settings/SmartSettings.svelte"
-    import { activePopup, currentOutputSettings, dictionary, outputs, savedOutputs, settingsTab } from "../../stores"
+    import { activePopup, currentOutputSettings, dictionary, outputs, projectionDisplays, savedOutputs, settingsTab } from "../../stores"
     import { translateText } from "../../utils/language"
     import Icon from "../helpers/Icon.svelte"
     import { savedState } from "../helpers/savedOutputs"
@@ -49,7 +49,7 @@
     // its preview needs the width
     $: isPanoramicOutput = tabId === "display_settings" && !showGlobalOutputOptions && !!$outputs[$currentOutputSettings || ""]?.projection?.enabled
 
-    $: savedLabel = getSavedLabel(savedState($outputs[$currentOutputSettings || ""], $savedOutputs), $dictionary)
+    $: savedLabel = getSavedLabel(savedState($outputs[$currentOutputSettings || ""], $savedOutputs, $projectionDisplays), $dictionary)
     function getSavedLabel({ entry, isChanged }: ReturnType<typeof savedState>, _updater: any) {
         if (!entry) return translateText("saved_outputs.button")
         const { name, projection } = entry.setup

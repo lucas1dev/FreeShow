@@ -1962,6 +1962,7 @@
         "not_saved": "As mudanças de $1 não foram salvas e serão perdidas.",
         "turns_off": "$1 está ligada e vai desligar.",
         "confirm_open": "Abrir $1 mesmo assim?",
+        "confirm_close": "Salvar e fechar $1 mesmo assim?",
         "confirm_delete": "Excluir $1 das saídas salvas?",
         "stays_open": "A saída que está aberta continua aberta.",
         "projectors": "$1 projetores",

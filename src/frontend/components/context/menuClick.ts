@@ -885,7 +885,10 @@ const clickActions = {
     },
 
     // output
-    save_close_output: (obj: ObjData) => (obj.sel?.data || []).forEach(({ id }) => saveAndCloseOutput(id)),
+    save_close_output: async (obj: ObjData) => {
+        // one question at a time
+        for (const { id } of obj.sel?.data || []) await saveAndCloseOutput(id)
+    },
     force_output: () => forceOutputs(),
     align_with_screen: () => send(OUTPUT, ["ALIGN_WITH_SCREEN"]),
     choose_screen: () => {

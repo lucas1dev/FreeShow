@@ -1,5 +1,6 @@
 import { get } from "svelte/store"
 import type { AudioRoutingChannel, AudioRoutingConfig, AudioRoutingConnection } from "../../../types/AudioRouting"
+import type { OutputAudio } from "../../../types/savedOutputs"
 import { getAllOutputs, getFirstActiveOutput } from "../../components/helpers/output"
 import { audioRouting, dictionary, outputs } from "../../stores"
 import { waitUntilValueIsDefined } from "../../utils/common"
@@ -107,7 +108,22 @@ function createOutputConnections(outputId: string) {
     return connections
 }
 
-export function createOutputAudioChannel(outputId: string) {
+/** what removeOutputAudioChannel takes away, to give to createOutputAudioChannel later */
+export function getOutputAudio(outputId: string): OutputAudio | undefined {
+    const channelId = `channel_${outputId}`
+    const { channels = [], connections = [] } = get(audioRouting) || {}
+    const channel = channels.find((a) => a.id === channelId)
+    return channel && { channel: { ...channel }, connections: connections.filter((a) => a.from === channelId || a.to === channelId).map((a) => ({ ...a })) }
+}
+
+// the output may have another id now, and other channels may be gone
+function restoreConnections({ channel, connections }: OutputAudio, outputId: string, channels: AudioRoutingChannel[]): AudioRoutingConnection[] {
+    const renamed = (id: string) => (id.endsWith(`_${channel.outputLink}`) ? id.slice(0, -channel.outputLink!.length) + outputId : id)
+    const exists = (id: string) => !id.startsWith("channel_") || channels.some((a) => a.id === id)
+    return connections.map((a) => ({ ...a, from: renamed(a.from), to: renamed(a.to) })).filter((a) => exists(a.from) && exists(a.to))
+}
+
+export function createOutputAudioChannel(outputId: string, saved?: OutputAudio) {
     const output = get(outputs)[outputId]
     if (!output || output.stageOutput) return
 
@@ -119,7 +135,7 @@ export function createOutputAudioChannel(outputId: string) {
         if (channels.some((c) => c.id === channelId)) return a
 
         channels.push({ id: channelId, name: output.name, color: output.color, outputLink: outputId })
-        connections.push(...createOutputConnections(outputId))
+        connections.push(...(saved ? restoreConnections(saved, outputId, channels) : createOutputConnections(outputId)))
 
         return { ...a, channels, connections: deduplicateConnections(connections) }
     })

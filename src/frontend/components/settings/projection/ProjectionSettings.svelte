@@ -1,6 +1,7 @@
 <script lang="ts">
     import { onMount } from "svelte"
     import { blockingIssues, projectionIssues } from "../../../../types/Projection"
+    import { validProjection } from "../../../../types/projectionGeometry"
     import { outputs, projectionDisplays } from "../../../stores"
     import { openView, projectionView, type ProjectionStep } from "../../helpers/projectionPatterns"
     import { findProjectors } from "../../helpers/projectionRecovery"
@@ -53,7 +54,7 @@
 {:else if projection && current === "verification"}
     <ProjectionVerify {outputId} {projection} on:blending={() => goTo("blending")} />
 {:else if projection}
-    <ProjectionScreens {outputId} {projection} />
+    <ProjectionScreens {outputId} projection={validProjection(projection)} />
 {/if}
 
 <style>

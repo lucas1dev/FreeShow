@@ -1,6 +1,6 @@
 <script lang="ts">
     import type { SavedOutput } from "../../../../types/savedOutputs"
-    import { activePopup, currentOutputSettings, outputs, savedOutputs, special } from "../../../stores"
+    import { activePopup, currentOutputSettings, outputs, projectionDisplays, savedOutputs, special } from "../../../stores"
     import { translateText } from "../../../utils/language"
     import { confirmCustom, promptCustom } from "../../../utils/popup"
     import { deleteSavedOutput, duplicateSavedOutput, openIdOf, openingWarnings, openSavedOutput, saveAndCloseOutput, savedDetails, savedState, saveOutput } from "../../helpers/savedOutputs"
@@ -10,7 +10,7 @@
 
     $: outputId = $currentOutputSettings || ""
     $: output = $outputs[outputId]
-    $: current = savedState(output, $savedOutputs)
+    $: current = savedState(output, $savedOutputs, $projectionDisplays)
     $: hasVenues = $savedOutputs.some((a) => a.setup.projection?.enabled)
 
     // only one popup is open at a time
@@ -35,9 +35,9 @@
         comeBack()
     }
 
-    function saveAndClose() {
+    async function saveAndClose() {
         activePopup.set(null)
-        saveAndCloseOutput(outputId)
+        if (!(await saveAndCloseOutput(outputId))) comeBack()
     }
 </script>
 

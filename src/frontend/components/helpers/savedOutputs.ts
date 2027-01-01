@@ -4,9 +4,11 @@ import { get } from "svelte/store"
 import { uid } from "uid"
 import { OUTPUT } from "../../../types/Channels"
 import type { Output } from "../../../types/Output"
+import type { ProjectionConfig, ProjectionEnvironment } from "../../../types/Projection"
+import type { Styles } from "../../../types/Settings"
 import { isSameSetup, setupOf, venueFor, type SavedOutput } from "../../../types/savedOutputs"
 import { AudioAnalyser } from "../../audio/audioAnalyser"
-import { checkPrimaryOutputRouting, createOutputAudioChannel, removeOutputAudioChannel, syncOutputAudioChannels } from "../../audio/routing/audioRoutingInit"
+import { checkPrimaryOutputRouting, createOutputAudioChannel, getOutputAudio, removeOutputAudioChannel, syncOutputAudioChannels } from "../../audio/routing/audioRoutingInit"
 import { currentOutputSettings, outputs, outputState, projectionDisplays, savedOutputs, special, styles, toggleOutputEnabled } from "../../stores"
 import { newToast } from "../../utils/common"
 import { translateText } from "../../utils/language"
@@ -15,14 +17,16 @@ import { send } from "../../utils/request"
 import { save } from "../../utils/save"
 import { clone } from "./array"
 import { checkFFmpeg, keepNormalOutput, primaryOutput, refreshOut, toggleOutputs } from "./output"
-import { markOutputsUnsaved, sizeLabel } from "./projection"
+import { fitFontSize, markOutputsUnsaved, sizeLabel } from "./projection"
 import { findDisplays } from "./projectionRecovery"
 
 /** the saved output of an open one, and whether the open one is different now */
-export function savedState(output: Output | undefined, list: SavedOutput[]): { entry: SavedOutput | null; isChanged: boolean } {
+export function savedState(output: Output | undefined, list: SavedOutput[], environment: ProjectionEnvironment | null): { entry: SavedOutput | null; isChanged: boolean } {
     const entry = list.find((a) => a.id === output?.savedId) || null
-    return { entry, isChanged: !!output && !!entry && !isSameSetup(entry.setup, setupOf(output)) }
+    return { entry, isChanged: !!output && !!entry && !isSameSetup(entry.setup, setupOf(output), environment) }
 }
+
+const stateNow = (output: Output) => savedState(output, get(savedOutputs), get(projectionDisplays))
 
 /** `name`: as a new one; the open output takes the name too */
 export function saveOutput(outputId: string, name = "") {
@@ -34,7 +38,7 @@ function storeOutput(outputId: string, name = "") {
     const output = get(outputs)[outputId]
     if (!output) return
 
-    const current = name ? null : savedState(output, get(savedOutputs)).entry
+    const current = name ? null : stateNow(output).entry
     const id = current?.id || uid()
     if (name || output.savedId !== id) {
         outputs.update((a) => {
@@ -46,14 +50,16 @@ function storeOutput(outputId: string, name = "") {
 
     const saved = get(outputs)[outputId]
     const style = get(styles)[saved.style || ""]
-    const entry: SavedOutput = { id, outputId, updatedAt: Date.now(), setup: setupOf(saved), ...(style && { style: clone(style) }) }
+    const audio = getOutputAudio(outputId)
+    const entry: SavedOutput = { id, outputId, updatedAt: Date.now(), setup: setupOf(saved), ...(style && { style: clone(style) }), ...(audio && { audio }) }
     savedOutputs.update((a) => (current ? a.map((b) => (b.id === id ? entry : b)) : [...a, entry]))
 }
 
-/** not in the undo history: opening it again is the way back */
-export function saveAndCloseOutput(outputId: string) {
+/** not in the undo history: opening it again is the way back. Returns whether it was closed */
+export async function saveAndCloseOutput(outputId: string): Promise<boolean> {
     const name = get(outputs)[outputId]?.name
-    if (!name) return
+    if (!name) return false
+    if (isOn(outputId) && !(await confirmCustom([turnsOff(name), translateText("saved_outputs.confirm_close", null, [name])].join("<br>")))) return false
 
     storeOutput(outputId)
     removeOutput(outputId)
@@ -62,6 +68,7 @@ export function saveAndCloseOutput(outputId: string) {
 
     newToast(translateText("saved_outputs.closed", null, [name]))
     save()
+    return true
 }
 
 function removeOutput(outputId: string) {
@@ -83,10 +90,8 @@ export function replacedBy({ setup }: SavedOutput, outputId: string): string {
 
 function isPlaceholder(outputId: string): boolean {
     const output = get(outputs)[outputId]
-    if (outputId !== "default" || output.savedId) return false
-    // its window is placed on a screen by itself
-    const { bounds, screen } = output
-    return isSameSetup(setupOf(output), setupOf({ ...primaryOutput(), bounds, screen }))
+    // one that is on, or was placed on a screen, is in use
+    return outputId === "default" && !output.savedId && !isOn(outputId) && isSameSetup(setupOf(primaryOutput()), setupOf(output))
 }
 
 /** what would be lost by opening it; empty: nothing */
@@ -95,14 +100,21 @@ export function openingWarnings(entry: SavedOutput, outputId: string): string[] 
     const output = get(outputs)[replacedId]
     if (!output) return []
 
-    const { entry: current, isChanged } = savedState(output, get(savedOutputs))
+    const { entry: current, isChanged } = stateNow(output)
     const isLost = !isPlaceholder(replacedId) && (!current || isChanged)
-    return [...(isLost ? [translateText("saved_outputs.not_saved", null, [output.name])] : []), ...(isOn(replacedId) ? [translateText("saved_outputs.turns_off", null, [output.name])] : [])]
+    return [...(isLost ? [translateText("saved_outputs.not_saved", null, [output.name])] : []), ...(isOn(replacedId) ? [turnsOff(output.name)] : [])]
 }
 
-function isOn(outputId: string): boolean {
-    return get(outputState).some((a) => a.id === outputId && (a.active === true || a.waiting))
+const turnsOff = (name: string) => translateText("saved_outputs.turns_off", null, [name])
+
+/** someone is watching it */
+function isLive(outputId: string): boolean {
+    const { webrtcData, rtmpData } = get(outputs)[outputId] || {}
+    return !!webrtcData?.streaming || !!rtmpData?.streaming || get(outputState).some((a) => a.id === outputId && a.active === true)
 }
+
+const isWaiting = (outputId: string) => get(outputState).some((a) => a.id === outputId && a.waiting)
+const isOn = (outputId: string) => isLive(outputId) || isWaiting(outputId)
 
 export function openIdOf(entry: SavedOutput, list = get(outputs)): string {
     return Object.keys(list).find((id) => list[id].savedId === entry.id) || ""
@@ -110,16 +122,18 @@ export function openIdOf(entry: SavedOutput, list = get(outputs)): string {
 
 /** in a tab of its own, or in the one of the output that it replaces (see replacedBy). Already open: goes there */
 export async function openSavedOutput(entry: SavedOutput, outputId = "") {
+    recognizedId = ""
     if (openIdOf(entry)) return currentOutputSettings.set(openIdOf(entry))
     if (entry.setup.rtmp && !(await checkFFmpeg())) return
 
     const setup = clone(entry.setup)
     // the system may have given other ids to the displays
     if (setup.projection?.enabled) setup.projection = await findDisplays(setup.projection)
-    bringStyle(entry)
 
     const replacedId = replacedBy(entry, outputId)
+    bringStyle(entry, replacedId)
     const replaced = get(outputs)[replacedId]
+    keepAudio(replacedId)
     if (isOn(replacedId)) {
         toggleOutputs([replacedId], { state: false })
         // the answer comes later, and until then the new one would have the size of what is on
@@ -147,11 +161,10 @@ export async function openSavedOutput(entry: SavedOutput, outputId = "") {
         send(OUTPUT, ["CREATE"], { ...output, id })
         AudioAnalyser.recorderActivate()
     }
-    if (isNetwork(output)) createOutputAudioChannel(id)
-    else {
-        removeOutputAudioChannel(id)
-        if (!output.stageOutput) checkPrimaryOutputRouting()
-    }
+    // saved before the audio was: the one in this tab stays
+    if (!isNetwork(output) || entry.audio) removeOutputAudioChannel(id)
+    if (isNetwork(output)) createOutputAudioChannel(id, entry.audio)
+    else if (!output.stageOutput) checkPrimaryOutputRouting()
     syncOutputAudioChannels()
     refreshOut([id])
 }
@@ -160,18 +173,49 @@ function isNetwork({ ndi, omt, webrtc, rtmp }: Output): boolean {
     return !!(ndi || omt || webrtc || rtmp)
 }
 
-function bringStyle({ setup, style }: SavedOutput) {
-    if (!setup.style || !style || get(styles)[setup.style]) return
-    styles.update((a) => ({ ...a, [setup.style!]: clone(style) }))
+// connections can change without the output being different from the saved one
+function keepAudio(outputId: string) {
+    const audio = getOutputAudio(outputId)
+    const savedId = get(outputs)[outputId]?.savedId
+    if (audio && savedId) savedOutputs.update((a) => a.map((b) => (b.id === savedId ? { ...b, audio } : b)))
 }
 
-export function duplicateSavedOutput({ id, setup, style }: SavedOutput) {
+function bringStyle({ setup, style }: SavedOutput, replacedId: string) {
+    if (!setup.style) return
+    if (style && !get(styles)[setup.style]) styles.update((a) => ({ ...a, [setup.style!]: clone(style) }))
+    if (!setup.projection?.enabled) return
+
+    // others may use the same style, with another size of the virtual screen. One that stays open keeps its text as it is
+    const isUser = (a: { style?: string; projection?: ProjectionConfig }) => a.style === setup.style && !!a.projection?.enabled
+    const open = Object.entries(get(outputs)).filter(([_, a]) => isUser(a))
+    if (open.some(([id]) => id !== replacedId)) return
+
+    const saved = get(savedOutputs).map((a) => a.setup)
+    const users = [...open.map(([_, a]) => a), ...saved.filter(isUser)]
+    fitFontSize(
+        setup.style,
+        setup.projection.canvas,
+        users.map((a) => a.projection!.canvas)
+    )
+}
+
+/** From now on, a style that is deleted stays, as it was, in the saved outputs that use it. Once, in the main window */
+export function keepStyles() {
+    let last: { [id: string]: Styles } = {}
+    styles.subscribe((current) => {
+        const isGone = ({ setup }: SavedOutput) => !!last[setup.style || ""] && !current[setup.style || ""]
+        if (get(savedOutputs).some(isGone)) savedOutputs.update((a) => a.map((b) => (isGone(b) ? { ...b, style: clone(last[b.setup.style!]) } : b)))
+        last = { ...current }
+    })
+}
+
+export function duplicateSavedOutput({ id, setup, style, audio }: SavedOutput) {
     const names = get(savedOutputs).map((a) => a.setup.name)
     let n = 2
     while (names.includes(`${setup.name} ${n}`)) n++
 
     savedOutputs.update((a) => {
-        const copy = clone({ id: uid(), updatedAt: Date.now(), setup: { ...setup, name: `${setup.name} ${n}` }, ...(style && { style }) })
+        const copy = clone({ id: uid(), updatedAt: Date.now(), setup: { ...setup, name: `${setup.name} ${n}` }, ...(style && { style }), ...(audio && { audio }) })
         const index = a.findIndex((b) => b.id === id)
         return [...a.slice(0, index + 1), copy, ...a.slice(index + 1)]
     })
@@ -215,16 +259,19 @@ function kindOf(setup: SavedOutput["setup"]): string {
 /// VENUES ///
 
 /**
- * From now on, a panoramic output whose projectors are not the connected ones opens the saved one that was set up for those.
- * Only while it is off. One with changes that were not saved stays, with a message. Once, in the main window, after the displays are found
+ * From now on, a panoramic output whose projectors are not the connected ones opens the saved one that was set up for those,
+ * and turns it on if it was waiting for them. One that is on, or has changes that were not saved, stays, with a message.
+ * Once, in the main window, after the displays are found
  */
 export function keepVenue() {
-    projectionDisplays.subscribe((environment) => environment && findVenues())
+    return projectionDisplays.subscribe((environment) => environment && findVenues())
 }
 
 let lastSuggested = ""
+// the last one that nobody asked for
+let recognizedId = ""
 
-function findVenues() {
+async function findVenues() {
     const environment = get(projectionDisplays)!
     if (get(special).recognizeVenue === false || !get(savedOutputs).length) return
 
@@ -232,11 +279,11 @@ function findVenues() {
         if (!output.enabled || !output.projection?.enabled) continue
 
         const open = Object.values(get(outputs)).map((a) => a.savedId)
-        const venue = venueFor(output.projection, get(savedOutputs), environment)
+        const venue = venueFor(output.projection, get(savedOutputs), environment, !!output.savedId && output.savedId === recognizedId)
         if (!venue || open.includes(venue.id)) continue
 
-        const { entry, isChanged } = savedState(output, get(savedOutputs))
-        if (!entry || isChanged || isOn(id)) {
+        const { entry, isChanged } = stateNow(output)
+        if (!entry || isChanged || isLive(id)) {
             // once for these displays: they are also told when only the FreeShow window moved
             const suggested = [venue.id, ...environment.displays.map((a) => a.id)].join()
             if (suggested !== lastSuggested) newToast(translateText("saved_outputs.venue_fits", null, [venue.setup.name]))
@@ -245,6 +292,11 @@ function findVenues() {
         }
 
         newToast(translateText("saved_outputs.venue_opened", null, [venue.setup.name]))
-        return openSavedOutput(venue, id)
+        const wasWaiting = isWaiting(id)
+        const opening = openSavedOutput(venue, id)
+        recognizedId = venue.id
+        await opening
+        if (wasWaiting) toggleOutputs([id], { state: true, autoStartup: true })
+        return
     }
 }
