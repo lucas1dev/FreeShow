@@ -1,6 +1,8 @@
 // Panoramic projection: one virtual canvas shared by several projectors.
 // Pure module (no Electron, no DOM), imported by both the main process and the interface.
 
+import { connectedDisplay } from "./projectionDisplays"
+
 export type Size = { width: number; height: number }
 export type Rect = Size & { x: number; y: number }
 export type Point = { x: number; y: number }
@@ -12,7 +14,7 @@ export type ProjectionMesh = { cols: number; rows: number; offsets: Point[]; smo
 export interface ProjectorConfig {
     id: string // "p1", "p2"...
     name: string
-    screen: { id: string; label: string; width: number; height: number } | null // width and height in physical px
+    screen: { id: string; label: string; width: number; height: number; x?: number; y?: number } | null // width and height in physical px; x and y: where the system had it placed, in points
     output: Size
     area?: Rect // points; the part of the display it uses, if not all of it (only in a "span")
     region: Rect // virtual canvas px; may go past the edge, and the excess stays black
@@ -31,7 +33,8 @@ export interface ProjectionConfig {
     curve: BlendCurve
     gamma: number
     blackLevel: number // 0..0.2
-    onLost: "keep" | "fit"
+    onLost: "keep" | "fit" // what is left when a projector loses its display: its own part, or the whole picture
+    reconnect?: boolean // false: it stays off when its display is back
     projectors: ProjectorConfig[]
 }
 export type DisplayInfo = { id: string; label: string; bounds: Rect; scaleFactor: number; frequency: number } // bounds in points, as in Electron
@@ -178,7 +181,7 @@ export function setScreen(config: ProjectionConfig, projectorId: string, display
 
     const width = Math.round(display.bounds.width * display.scaleFactor)
     const height = Math.round(display.bounds.height * display.scaleFactor)
-    projector.screen = { id: display.id, label: display.label, width, height }
+    projector.screen = { id: display.id, label: display.label, width, height, x: display.bounds.x, y: display.bounds.y }
     projector.output = { width, height }
 
     // the region follows the projector's proportion
@@ -203,13 +206,14 @@ export function validateProjection(config: ProjectionConfig, displays: DisplayIn
 
         if (!projector.screen) add("no_display")
         else {
-            const id = projector.screen.id
-            const display = displays.find((a) => a.id === id)
+            const display = connectedDisplay(projector.screen, displays)
 
             if (!display) add("missing_display")
-            if (id === operatorDisplayId) add("operator_display")
-            if (used.includes(id)) add("duplicate_display")
-            used.push(id)
+            else {
+                if (display.id === operatorDisplayId) add("operator_display")
+                if (used.includes(display.id)) add("duplicate_display")
+                used.push(display.id)
+            }
 
             // rounded, so 59.94 and 60 Hz count as equal
             if (display) {

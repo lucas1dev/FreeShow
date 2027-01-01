@@ -240,7 +240,7 @@ describe("setScreen", () => {
     it("usa o tamanho físico da tela, sem mexer no layout nem nas emendas", () => {
         const before = setSeam(createProjection(), 0, { start: 1680, end: 1840 })
         const p = setScreen(before, "p1", display("2", 960, 540, 2))
-        expect(p.projectors[0].screen).toEqual({ id: "2", label: "Display 2", width: 1920, height: 1080 })
+        expect(p.projectors[0].screen).toEqual({ id: "2", label: "Display 2", width: 1920, height: 1080, x: 0, y: 0 })
         expect(p.projectors[0].output).toEqual({ width: 1920, height: 1080 })
         expect(p.layout).toBe("auto")
         expect(p.canvas).toEqual(before.canvas)
